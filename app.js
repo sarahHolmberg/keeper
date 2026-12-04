@@ -153,9 +153,10 @@ function parseRoute() {
   return { v: h === '/menu' ? 'menu' : 'main' };
 }
 function onRoute() { route = parseRoute(); searchQ = null; render(); }
-function go(h) { history.pushState({ k: 1 }, '', h); onRoute(); }
+function go(h) { try { history.pushState({ k: 1 }, '', h); onRoute(); } catch { location.hash = h; } }
 // Our own back arrow: go back inside the app, or to the main note if the app was opened on this page.
-function back() { if (history.state?.k) history.back(); else { history.replaceState(null, '', '#/'); onRoute(); } }
+function back() { if (history.state?.k) history.back(); else toMain(); }
+function toMain() { try { history.replaceState(null, '', '#/'); route = parseRoute(); } catch { location.hash = '#/'; route = { v: 'main' }; } onRoute(); }
 addEventListener('hashchange', onRoute);
 
 // ---------- render ----------
@@ -176,7 +177,7 @@ function render() {
   if (route.v === 'cat') {
     const c = liveCat(route.id);
     if (c) html = vCat(c);
-    else if (loaded) { history.replaceState(null, '', '#/'); route = parseRoute(); return render(); }
+    else if (loaded) return toMain();
   } else html = route.v === 'menu' ? vMenu() : vMain();
   rendering = true;
   app.innerHTML = html;

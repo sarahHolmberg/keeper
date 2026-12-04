@@ -1,0 +1,598 @@
+// Keeper: boot, state, routing, render.
+// The full state lives in memory; the UI renders from memory and writes through to the store
+// without waiting for it. Routes: #/ (main note), #/c/<id> (category note), #/menu (categories).
+import { fill, compareTasks } from './fill.js';
+import { LocalStore } from './store-local.js';
+
+const $ = (s, r = document) => r.querySelector(s);
+const $$ = (s, r = document) => [...r.querySelectorAll(s)];
+const params = new URLSearchParams(location.search);
+const DEVICE = (params.get('device') || '').replace(/[^\w-]/g, ''); // ?device=A: separate local data, for sync tests
+const NS = 'keeper' + (DEVICE ? '-' + DEVICE : '');
+const SYNC = params.has('mock'); // Phase 1: sync only against the mock server
+const ls = {
+  get(k, d) { try { const v = localStorage.getItem(NS + ':' + k); return v == null ? d : JSON.parse(v); } catch { return d; } },
+  set(k, v) { try { localStorage.setItem(NS + ':' + k, JSON.stringify(v)); } catch {} },
+};
+const warn = e => console.warn('[keeper]', e);
+
+const COLORS = ['#8ab4f8', '#81c995', '#fdd663', '#f28b82', '#c58af9', '#78d9ec', '#fcad70', '#ff8bcb'];
+const STARTERS = ['Work', 'Social', 'Errands', 'Home', 'Cooking'];
+const sv = d => `<svg viewBox="0 0 24 24" aria-hidden="true">${d}</svg>`;
+const I = {
+  search: sv('<circle cx="11" cy="11" r="7"/><path d="m20 20-3.6-3.6"/>'),
+  menu: sv('<path d="M4 7h16M4 12h16M4 17h16"/>'),
+  x: sv('<path d="M6 6l12 12M18 6 6 18"/>'),
+  back: sv('<path d="M19 12H5m6-6-6 6 6 6"/>'),
+  more: sv('<circle cx="12" cy="5" r="1.2"/><circle cx="12" cy="12" r="1.2"/><circle cx="12" cy="19" r="1.2"/>'),
+  plus: sv('<path d="M12 5v14M5 12h14"/>'),
+  down: sv('<path d="m6 9 6 6 6-6"/>'),
+  up: sv('<path d="m6 15 6-6 6 6"/>'),
+};
+
+// ---------- state ----------
+const S = { cats: new Map(), tasks: new Map() };
+const store = new LocalStore(NS);
+const draft = {}; // unsaved "+ List item" text per category
+let sync = null, syncState = null, loaded = false;
+const pendingMarks = [];
+let route = parseRoute(), shownRoute = null, searchQ = null, highlight = null, focusAfter = null;
+let sel = ls.get('lastCat', null);
+
+const app = $('#app'), inp = $('#addInput'), chipsEl = $('#chips'), suggEl = $('#sugg');
+
+const now = () => Date.now();
+const esc = s => String(s).replace(/[&<>"']/g, ch => `&#${ch.charCodeAt(0)};`);
+const byOrder = (a, b) => a.order - b.order || (a.id < b.id ? -1 : 1);
+const cats = () => [...S.cats.values()].filter(c => !c.deleted).sort(byOrder);
+const allTasks = () => [...S.tasks.values()];
+const liveCat = id => { const c = S.cats.get(id); return c && !c.deleted ? c : null; };
+const tasksOf = id => allTasks().filter(t => !t.deleted && t.categoryId === id);
+const doneSort = ts => ts.filter(t => t.doneAt != null).sort((a, b) => b.doneAt - a.doneAt);
+const color = c => COLORS[(c.color ?? 0) % COLORS.length];
+const plural = (n, w) => `${n} ${w}${n === 1 ? '' : 's'}`;
+
+const okCat = c => c && typeof c.id === 'string' && typeof c.name === 'string' && Number.isFinite(c.order) && Number.isFinite(c.take);
+const okTask = t => t && typeof t.id === 'string' && typeof t.categoryId === 'string' && typeof t.text === 'string' && Number.isFinite(t.createdAt);
+
+// ---------- writes ----------
+const stamp = r => { r.updatedAt = Math.max(now(), (r.updatedAt || 0) + 1); };
+function mark(k, id) { if (SYNC) sync ? sync.mark(k, id) : pendingMarks.push([k, id]); }
+function putCat(c, quiet) { stamp(c); S.cats.set(c.id, c); store.saveCategory(c).catch(warn); mark('c', c.id); touched(quiet); }
+function putTask(t, quiet) { stamp(t); S.tasks.set(t.id, t); store.saveTask(t).catch(warn); mark('t', t.id); touched(quiet); }
+
+let snapT;
+function touched(quiet) { clearTimeout(snapT); snapT = setTimeout(saveSnap, 400); if (!quiet) render(); }
+// A small copy in localStorage so the first frame can render before IndexedDB answers.
+function saveSnap() { ls.set('snap', { categories: [...S.cats.values()], tasks: allTasks().filter(t => !t.deleted) }); }
+
+// Newest updatedAt wins, per record id.
+function merge(data, persist) {
+  const ch = { categories: [], tasks: [] };
+  for (const [key, map, ok] of [['categories', S.cats, okCat], ['tasks', S.tasks, okTask]]) {
+    for (const r of (data && Array.isArray(data[key]) ? data[key] : [])) {
+      if (!ok(r)) continue;
+      const l = map.get(r.id);
+      if (!l || (r.updatedAt || 0) > (l.updatedAt || 0)) { map.set(r.id, r); ch[key].push(r); }
+    }
+  }
+  const n = ch.categories.length + ch.tasks.length;
+  if (persist && n) { store.saveMany(ch).catch(warn); touched(true); }
+  return { n, ch };
+}
+
+function createTask(categoryId, text, quiet) {
+  const t = { id: crypto.randomUUID(), categoryId, text, createdAt: now(), updatedAt: 0, doneAt: null, deleted: false };
+  putTask(t, quiet);
+  return t;
+}
+
+function removeTask(id) {
+  const t = S.tasks.get(id);
+  if (!t) return;
+  t.deleted = true;
+  putTask(t);
+  toast('Task deleted', () => { const x = S.tasks.get(id); if (x) { x.deleted = false; putTask(x); } });
+}
+
+function seed() {
+  // Fixed ids (not random) so two fresh devices don't create duplicate starter categories once they sync.
+  STARTERS.forEach((name, i) => {
+    const c = { id: 'starter-' + name.toLowerCase(), name, order: i, take: 2, color: i, createdAt: 1, updatedAt: 1, deleted: false };
+    S.cats.set(c.id, c);
+    store.saveCategory(c).catch(warn);
+  });
+  saveSnap();
+}
+
+function pickColor() {
+  const used = COLORS.map(() => 0);
+  for (const c of cats()) used[(c.color ?? 0) % COLORS.length]++;
+  return used.indexOf(Math.min(...used));
+}
+
+function newCat() {
+  const cs = cats();
+  const c = { id: crypto.randomUUID(), name: 'New category', order: cs.length ? cs[cs.length - 1].order + 1 : 0, take: 2,
+    color: pickColor(), createdAt: now(), updatedAt: 0, deleted: false };
+  putCat(c, true);
+  focusAfter = 'title';
+  go('#/c/' + c.id);
+}
+
+function move(id, dir) {
+  const cs = cats(), i = cs.findIndex(c => c.id === id), j = i + dir;
+  if (i < 0 || j < 0 || j >= cs.length) return;
+  [cs[i], cs[j]] = [cs[j], cs[i]];
+  cs.forEach((c, k) => { if (c.order !== k) { c.order = k; putCat(c, true); } });
+  render();
+}
+
+async function deleteCat(c) {
+  if (!c) return;
+  const ts = tasksOf(c.id);
+  if (ts.length && !(await confirmBox(`Delete “${c.name}” and its ${plural(ts.length, 'task')}?`))) return;
+  c.deleted = true;
+  putCat(c, true);
+  ts.forEach(t => { t.deleted = true; putTask(t, true); });
+  back();
+  toast(`Deleted “${c.name}”`, () => {
+    c.deleted = false; putCat(c, true);
+    ts.forEach(t => { t.deleted = false; putTask(t, true); });
+    render();
+  });
+}
+
+function selectCat(id) { sel = id; ls.set('lastCat', id); renderChips(); }
+
+// ---------- routing ----------
+function parseRoute() {
+  const h = location.hash.slice(1) || '/';
+  const m = h.match(/^\/c\/(.+)$/);
+  if (m) return { v: 'cat', id: decodeURIComponent(m[1]) };
+  return { v: h === '/menu' ? 'menu' : 'main' };
+}
+function onRoute() { route = parseRoute(); searchQ = null; render(); }
+function go(h) { history.pushState({ k: 1 }, '', h); onRoute(); }
+// Our own back arrow: go back inside the app, or to the main note if the app was opened on this page.
+function back() { if (history.state?.k) history.back(); else { history.replaceState(null, '', '#/'); onRoute(); } }
+addEventListener('hashchange', onRoute);
+
+// ---------- render ----------
+// Don't swap the page out from under a finger: wait until the tap is finished.
+let pdown = 0, pending = false, rt, rendering = false;
+addEventListener('pointerdown', () => { pdown = now(); }, true);
+const lift = () => { pdown = 0; if (pending) setTimeout(render, 60); };
+addEventListener('pointerup', lift, true);
+addEventListener('pointercancel', lift, true);
+function renderSoon() { clearTimeout(rt); rt = setTimeout(render, 0); }
+
+function render() {
+  if (pdown && now() - pdown < 1500) { pending = true; return; }
+  pending = false;
+  const fresh = route !== shownRoute;
+  const f = fresh ? null : saveFocus();
+  let html = '';
+  if (route.v === 'cat') {
+    const c = liveCat(route.id);
+    if (c) html = vCat(c);
+    else if (loaded) { history.replaceState(null, '', '#/'); route = parseRoute(); return render(); }
+  } else html = route.v === 'menu' ? vMenu() : vMain();
+  rendering = true;
+  app.innerHTML = html;
+  rendering = false;
+  document.body.dataset.view = route.v;
+  document.body.classList.toggle('searching', searchQ != null);
+  if (route.v === 'main') renderChips();
+  autosizeAll();
+  if (fresh) { shownRoute = route; scrollTo(0, 0); }
+  restoreFocus(f);
+  if (focusAfter === 'title') { const t = $('.title-in'); if (t) { t.focus(); t.select(); } focusAfter = null; }
+  if (highlight) {
+    const row = $(`[data-id="${CSS.escape(highlight)}"]`, app);
+    highlight = null;
+    if (row) { row.classList.add('hl'); row.scrollIntoView({ block: 'center' }); }
+  }
+}
+
+function saveFocus() {
+  const a = document.activeElement;
+  if (!a || !app.contains(a) || !a.dataset.k) return null;
+  return { k: a.dataset.k, s: a.selectionStart, e: a.selectionEnd };
+}
+function restoreFocus(f) {
+  if (!f) return;
+  const el = $(`[data-k="${CSS.escape(f.k)}"]`, app);
+  if (!el) return;
+  el.focus({ preventScroll: true });
+  if (f.s != null && el.setSelectionRange) try { el.setSelectionRange(f.s, f.e); } catch {}
+}
+function focusEnd(el) { if (!el) return; el.focus(); const n = el.value.length; el.setSelectionRange(n, n); }
+
+function autosize(el) { el.style.height = 'auto'; el.style.height = el.scrollHeight + 'px'; }
+function autosizeAll() {
+  const els = $$('textarea.txt', app);
+  els.forEach(el => { el.style.height = 'auto'; });
+  const hs = els.map(el => el.scrollHeight);
+  els.forEach((el, i) => { el.style.height = hs[i] + 'px'; });
+}
+
+const catLabel = c => `<button class="lbl" data-a="cat" data-cat="${c.id}" style="--c:${color(c)}"><span class="dot"></span><span>${esc(c.name)}</span></button>`;
+
+function row(t, { label, edit }) {
+  const c = S.cats.get(t.categoryId);
+  const text = edit && !t.doneAt
+    ? `<textarea class="txt" rows="1" data-a="edit" data-k="txt:${t.id}" aria-label="Task" enterkeyhint="next">${esc(t.text)}</textarea>`
+    : `<p class="txt">${esc(t.text)}</p>`;
+  return `<li class="row${t.doneAt ? ' done' : ''}" data-id="${t.id}">`
+    + `<input type="checkbox" class="cb" data-a="tick" data-k="chk:${t.id}"${t.doneAt ? ' checked' : ''} aria-label="${t.doneAt ? 'Mark not done' : 'Mark done'}: ${esc(t.text)}">`
+    + text + (label && c ? catLabel(c) : '')
+    + `<button class="x" data-a="del" aria-label="Delete task">${I.x}</button></li>`;
+}
+
+function completed(done, key, opts) {
+  if (!done.length) return '';
+  const open = ls.get('cc:' + key, false);
+  return `<div class="sep"></div><button class="ctoggle" data-a="toggleDone" data-key="${key}" data-k="cc:${key}" aria-expanded="${open}">${I.down}<span>${plural(done.length, 'Completed item')}</span></button>`
+    + (open ? `<ul class="list">${done.map(t => row(t, opts)).join('')}</ul>` : '');
+}
+
+function vMain() {
+  const searching = searchQ != null;
+  return `<section class="note"><header class="nh">`
+    + (searching
+      ? `<input id="q" class="title-in" type="search" data-a="q" data-k="q" placeholder="Search" aria-label="Search" value="${esc(searchQ)}" autocomplete="off" enterkeyhint="search">`
+        + `<div class="icons"><button class="ib" data-a="closeSearch" aria-label="Close search">${I.x}</button></div>`
+      : `<h1>Keeper</h1><div class="icons"><button class="ib" data-a="search" data-k="search" aria-label="Search">${I.search}</button>`
+        + `<button class="ib" data-a="menu" aria-label="Categories">${I.menu}</button></div>`)
+    + `</header><div id="body">${searching ? searchBody() : mainBody()}</div></section>`;
+}
+
+function mainBody() {
+  const ts = allTasks();
+  const list = fill(cats(), ts);
+  const done = doneSort(ts.filter(t => !t.deleted && liveCat(t.categoryId)));
+  return (list.length
+    ? `<ul class="list">${list.map(t => row(t, { label: true })).join('')}</ul>`
+    : `<p class="empty">Nothing here. Add a task below.</p>`)
+    + completed(done, 'main', { label: true });
+}
+
+function searchBody() {
+  const q = searchQ.trim().toLowerCase();
+  if (!q) return `<p class="empty">Search all tasks, open and completed.</p>`;
+  const hl = s => { const i = s.toLowerCase().indexOf(q); return esc(s.slice(0, i)) + `<mark>${esc(s.slice(i, i + q.length))}</mark>` + esc(s.slice(i + q.length)); };
+  const groups = cats()
+    .map(c => ({ c, ts: tasksOf(c.id).filter(t => t.text.toLowerCase().includes(q))
+      .sort((a, b) => (a.doneAt != null) - (b.doneAt != null) || compareTasks(a, b)) }))
+    .filter(g => g.ts.length);
+  if (!groups.length) return `<p class="empty">No matches.</p>`;
+  return groups.map(({ c, ts }) => `<h2 class="gh" style="--c:${color(c)}"><span class="dot"></span>${esc(c.name)}</h2><ul class="list">`
+    + ts.map(t => `<li class="row${t.doneAt ? ' done' : ''}"><button class="hit" data-a="hit" data-id="${t.id}">${hl(t.text)}</button></li>`).join('')
+    + `</ul>`).join('');
+}
+
+function vCat(c) {
+  const ts = tasksOf(c.id);
+  const open = ts.filter(t => t.doneAt == null).sort(compareTasks);
+  return `<section class="note"><header class="nh has-back">`
+    + `<button class="ib" data-a="back" aria-label="Back">${I.back}</button>`
+    + `<input class="title-in" data-a="rename" data-k="title" value="${esc(c.name)}" aria-label="Category name" maxlength="60" enterkeyhint="done" autocomplete="off">`
+    + `<div class="icons"><button class="ib" data-a="more" aria-label="More options" aria-haspopup="menu">${I.more}</button>`
+    + `<div class="menu" id="moreMenu" role="menu" hidden><button class="danger" role="menuitem" data-a="delCat">Delete category</button></div></div></header>`
+    + `<ul class="list">${open.map(t => row(t, { edit: true })).join('')}`
+    + `<li class="row"><button class="plus" data-a="addFocus" tabindex="-1" aria-hidden="true">${I.plus}</button>`
+    + `<textarea class="txt" rows="1" data-a="draft" data-k="add:${c.id}" placeholder="List item" aria-label="New list item" enterkeyhint="enter">${esc(draft[c.id] || '')}</textarea></li></ul>`
+    + completed(doneSort(ts), 'cat', {})
+    + `</section>`;
+}
+
+function vMenu() {
+  const cs = cats();
+  const counts = new Map();
+  for (const t of allTasks()) if (!t.deleted && t.doneAt == null) counts.set(t.categoryId, (counts.get(t.categoryId) || 0) + 1);
+  return `<section class="note"><header class="nh has-back"><button class="ib" data-a="back" aria-label="Back">${I.back}</button><h1>Categories</h1></header>`
+    + `<p class="hint">Higher in the list = shown first. The number is how many tasks to take from it each round.</p>`
+    + `<ul class="list">` + cs.map((c, i) => `<li class="crow" data-id="${c.id}" style="--c:${color(c)}">`
+      + `<span class="arrows"><button data-a="up" data-k="up:${c.id}" aria-label="Move ${esc(c.name)} up"${i ? '' : ' disabled'}>${I.up}</button>`
+      + `<button data-a="down" data-k="dn:${c.id}" aria-label="Move ${esc(c.name)} down"${i < cs.length - 1 ? '' : ' disabled'}>${I.down}</button></span>`
+      + `<button class="cname" data-a="open"><span class="dot"></span><span>${esc(c.name)}</span></button>`
+      + `<span class="count" title="Open tasks">${counts.get(c.id) || ''}</span>`
+      + `<span class="step"><button data-a="dec" data-k="dec:${c.id}" aria-label="Take fewer from ${esc(c.name)}"${c.take > 1 ? '' : ' disabled'}>−</button>`
+      + `<span class="n" aria-label="Takes ${c.take} per round">${c.take}</span>`
+      + `<button data-a="inc" data-k="inc:${c.id}" aria-label="Take more from ${esc(c.name)}">+</button></span></li>`).join('')
+    + `<li><button class="newcat" data-a="newCat"><span class="plus">${I.plus}</span>New category</button></li></ul>`
+    + `<div class="sep"></div><div class="tools"><button class="btn" data-a="export">Export JSON</button>`
+    + `<label class="btn">Import JSON<input type="file" accept="application/json,.json" data-a="import" hidden></label></div>`
+    + (SYNC ? `<p class="hint" id="syncStatus">${esc(syncText())}</p>` : '')
+    + `</section>`;
+}
+
+// ---------- quick-add bar ----------
+let chipsKey = '';
+function renderChips() {
+  const cs = cats();
+  if (!cs.some(c => c.id === sel)) sel = cs[0]?.id || null;
+  const key = cs.map(c => c.id + c.name + c.color).join('|') + '#' + sel;
+  if (key === chipsKey) return;
+  chipsKey = key;
+  const x = chipsEl.scrollLeft;
+  chipsEl.innerHTML = cs.map(c => `<button type="button" class="chip" data-a="chip" data-id="${c.id}" aria-pressed="${c.id === sel}" style="--c:${color(c)}"><span class="dot"></span>${esc(c.name)}</button>`).join('');
+  chipsEl.scrollLeft = x;
+  const on = $('[aria-pressed=true]', chipsEl);
+  if (on) chipsEl.scrollLeft = Math.max(0, Math.min(chipsEl.scrollLeft, on.offsetLeft - 8), on.offsetLeft + on.offsetWidth - chipsEl.clientWidth + 8);
+  const c = liveCat(sel);
+  inp.placeholder = c ? `Add to ${c.name}  ·  # to switch` : 'Add a task';
+}
+
+let sugg = [], sIdx = 0;
+function hashAt() {
+  const pos = inp.selectionStart ?? inp.value.length;
+  const m = inp.value.slice(0, pos).match(/(?:^|\s)#([^\s#]*)$/);
+  return m ? { frag: m[1].toLowerCase(), start: pos - m[1].length - 1, end: pos } : null;
+}
+function updateSuggest() {
+  const h = hashAt();
+  const cs = cats();
+  sugg = !h ? [] : cs.filter(c => c.name.toLowerCase().startsWith(h.frag));
+  if (h && !sugg.length) sugg = cs.filter(c => c.name.toLowerCase().includes(h.frag));
+  sIdx = 0;
+  drawSuggest();
+}
+function drawSuggest() {
+  suggEl.hidden = !sugg.length;
+  suggEl.innerHTML = sugg.map((c, i) => `<li><button type="button" role="option" data-a="pick" data-id="${c.id}" aria-selected="${i === sIdx}" style="--c:${color(c)}"><span class="dot"></span>${esc(c.name)}</button></li>`).join('');
+}
+function hideSuggest() { if (sugg.length) { sugg = []; drawSuggest(); } }
+function pickSuggestion(c) {
+  if (!c) return;
+  const h = hashAt();
+  if (h) {
+    const v = inp.value, nv = (v.slice(0, h.start) + ' ' + v.slice(h.end)).replace(/\s{2,}/g, ' ').trimStart();
+    inp.value = nv;
+    const p = Math.min(h.start, nv.length);
+    inp.setSelectionRange(p, p);
+  }
+  selectCat(c.id);
+  hideSuggest();
+  inp.focus();
+}
+function addKeys(e) {
+  if (sugg.length) {
+    if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
+      e.preventDefault();
+      sIdx = (sIdx + (e.key === 'ArrowDown' ? 1 : -1) + sugg.length) % sugg.length;
+      return drawSuggest();
+    }
+    if (e.key === 'Tab' || e.key === 'Enter') { e.preventDefault(); return pickSuggestion(sugg[sIdx]); }
+    if (e.key === 'Escape') return hideSuggest();
+  }
+  if (e.key === 'Escape') inp.blur();
+}
+$('#add').addEventListener('submit', e => {
+  e.preventDefault();
+  const text = inp.value.trim(), c = liveCat(sel);
+  if (!text || !c) return;
+  createTask(c.id, text);
+  ls.set('lastCat', c.id);
+  inp.value = '';
+  hideSuggest();
+  toast(`Added to ${c.name}`);
+});
+// Tapping a chip or suggestion must not take focus away from the input (that would close the phone keyboard).
+for (const el of [chipsEl, suggEl]) el.addEventListener('mousedown', e => e.preventDefault());
+
+// ---------- toast & confirm ----------
+const toastEl = $('#toast');
+let toastT;
+function toast(msg, undo) {
+  toastEl.innerHTML = `<span>${esc(msg)}</span>` + (undo ? '<button type="button">Undo</button>' : '');
+  toastEl.classList.add('show');
+  if (undo) toastEl.querySelector('button').onclick = () => { hideToast(); undo(); };
+  clearTimeout(toastT);
+  toastT = setTimeout(hideToast, undo ? 5000 : 1600);
+}
+function hideToast() { toastEl.classList.remove('show'); }
+
+function confirmBox(msg) {
+  const d = $('#confirm');
+  d.querySelector('p').textContent = msg;
+  d.returnValue = '';
+  d.showModal();
+  return new Promise(res => d.addEventListener('close', () => res(d.returnValue === 'ok'), { once: true }));
+}
+
+// ---------- export / import ----------
+function exportJSON() {
+  const data = { app: 'keeper', version: 1, exportedAt: now(), categories: [...S.cats.values()], tasks: allTasks() };
+  const a = document.createElement('a');
+  a.href = URL.createObjectURL(new Blob([JSON.stringify(data, null, 1)], { type: 'application/json' }));
+  a.download = `keeper-${new Date().toISOString().slice(0, 10)}.json`;
+  document.body.append(a);
+  a.click();
+  a.remove();
+  setTimeout(() => URL.revokeObjectURL(a.href), 2000);
+}
+async function importJSON(input) {
+  const file = input.files[0];
+  input.value = '';
+  if (!file) return;
+  try {
+    const { n, ch } = merge(JSON.parse(await file.text()), true);
+    ch.categories.forEach(c => mark('c', c.id));
+    ch.tasks.forEach(t => mark('t', t.id));
+    chipsKey = '';
+    render();
+    toast(n ? `Imported ${plural(n, 'change')}` : 'Nothing new in that file');
+  } catch (e) {
+    warn(e);
+    toast('That file could not be read');
+  }
+}
+
+// ---------- events ----------
+document.addEventListener('click', e => {
+  if (!e.target.closest('.icons')) $('#moreMenu')?.setAttribute('hidden', '');
+  const el = e.target.closest('[data-a]');
+  if (!el) return;
+  const id = el.dataset.id || el.closest('[data-id]')?.dataset.id;
+  const c = S.cats.get(id);
+  switch (el.dataset.a) {
+    case 'del': removeTask(id); break;
+    case 'cat': go('#/c/' + el.dataset.cat); break;
+    case 'search': searchQ = ''; render(); $('#q')?.focus(); break;
+    case 'closeSearch': searchQ = null; render(); break;
+    case 'menu': go('#/menu'); break;
+    case 'back': back(); break;
+    case 'toggleDone': { const k = 'cc:' + el.dataset.key; ls.set(k, !ls.get(k, false)); render(); break; }
+    case 'up': move(id, -1); break;
+    case 'down': move(id, 1); break;
+    case 'inc': case 'dec': if (c) { c.take = Math.max(1, (c.take | 0) + (el.dataset.a === 'inc' ? 1 : -1)); putCat(c); } break;
+    case 'open': go('#/c/' + id); break;
+    case 'newCat': newCat(); break;
+    case 'more': $('#moreMenu').toggleAttribute('hidden'); break;
+    case 'delCat': $('#moreMenu').setAttribute('hidden', ''); deleteCat(liveCat(route.id)); break;
+    case 'export': exportJSON(); break;
+    case 'chip': selectCat(id); inp.focus(); break;
+    case 'pick': pickSuggestion(liveCat(id)); break;
+    case 'addFocus': $('[data-a=draft]', app)?.focus(); break;
+    case 'hit': {
+      const t = S.tasks.get(id);
+      if (!t) break;
+      if (t.doneAt) ls.set('cc:cat', true);
+      highlight = id;
+      go('#/c/' + t.categoryId);
+      break;
+    }
+  }
+});
+
+document.addEventListener('change', e => {
+  const el = e.target;
+  if (el.dataset.a === 'tick') {
+    const t = S.tasks.get(el.closest('[data-id]').dataset.id);
+    if (t) { t.doneAt = el.checked ? now() : null; putTask(t); }
+  } else if (el.dataset.a === 'import') importJSON(el);
+});
+
+document.addEventListener('input', e => {
+  const el = e.target, a = el.dataset.a;
+  if (a === 'edit') {
+    if (el.value.includes('\n')) el.value = el.value.replace(/\s*\n\s*/g, ' ');
+    autosize(el);
+    const t = S.tasks.get(el.closest('[data-id]').dataset.id);
+    if (t && el.value.trim()) { t.text = el.value; putTask(t, true); } // empty text is never saved
+  } else if (a === 'draft') {
+    if (el.value.includes('\n')) el.value = el.value.replace(/\s*\n\s*/g, ' ');
+    autosize(el);
+    draft[route.id] = el.value;
+  } else if (a === 'rename') {
+    const c = liveCat(route.id);
+    if (c && el.value.trim()) { c.name = el.value.trim(); putCat(c, true); }
+  } else if (a === 'q') {
+    searchQ = el.value;
+    $('#body').innerHTML = searchBody();
+  } else if (el === inp) updateSuggest();
+});
+
+document.addEventListener('keydown', e => {
+  const el = e.target, a = el.dataset?.a;
+  if (e.isComposing) return;
+  if (el === inp) return addKeys(e);
+  if (a === 'draft' && e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); commitDraft(true); return; }
+  if (a === 'edit') {
+    if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); $('[data-a=draft]', app)?.focus(); }
+    else if (e.key === 'Backspace' && el.value === '') {
+      // Backspace on an empty row removes it and jumps to the row above, like Keep.
+      e.preventDefault();
+      const t = S.tasks.get(el.closest('[data-id]').dataset.id);
+      const prev = el.closest('li').previousElementSibling?.querySelector('textarea');
+      const k = prev ? prev.dataset.k : 'add:' + route.id;
+      if (t) { t.deleted = true; putTask(t); }
+      focusEnd($(`[data-k="${CSS.escape(k)}"]`, app));
+    }
+    return;
+  }
+  if (a === 'rename' && e.key === 'Enter') { e.preventDefault(); el.blur(); return; }
+  if (e.key === 'Escape' && searchQ != null) { searchQ = null; render(); return; }
+  const typing = el.closest?.('input,textarea,select,[contenteditable]');
+  if (!typing && !e.metaKey && !e.ctrlKey && !e.altKey && (e.key === 'n' || e.key === '/')
+    && route.v === 'main' && searchQ == null && !$('dialog[open]')) {
+    e.preventDefault();
+    inp.focus();
+  }
+});
+
+document.addEventListener('focusout', e => {
+  if (rendering) return;
+  const el = e.target, a = el.dataset?.a;
+  if (a === 'edit') {
+    const t = S.tasks.get(el.closest('[data-id]')?.dataset.id);
+    if (!t || t.deleted) return;
+    const v = el.value.trim();
+    if (!v) { t.deleted = true; putTask(t, true); renderSoon(); } // empty rows are discarded
+    else if (v !== t.text) { t.text = v; putTask(t, true); }
+  } else if (a === 'draft') commitDraft(false);
+  else if (a === 'rename') { const c = liveCat(route.id); if (c && el.value.trim() !== c.name) el.value = c.name; }
+  else if (el === inp) hideSuggest();
+});
+
+function commitDraft(keepFocus) {
+  const cid = route.id, v = (draft[cid] || '').trim();
+  if (!v || !liveCat(cid)) return;
+  draft[cid] = '';
+  createTask(cid, v, true);
+  if (keepFocus) render(); else renderSoon();
+}
+
+// Keep the add bar above the on-screen keyboard (iOS Safari doesn't move fixed elements).
+const vv = window.visualViewport;
+if (vv) {
+  const kb = () => {
+    const h = Math.max(0, innerHeight - vv.height - vv.offsetTop);
+    document.documentElement.style.setProperty('--kb', (h > 60 ? h : 0) + 'px');
+  };
+  vv.addEventListener('resize', kb);
+  vv.addEventListener('scroll', kb);
+}
+let rz;
+addEventListener('resize', () => { clearTimeout(rz); rz = setTimeout(autosizeAll, 100); });
+addEventListener('pagehide', saveSnap);
+
+// ---------- sync (Phase 1: mock server only) ----------
+function syncText() {
+  const s = syncState;
+  const wait = s && s.pending ? ` · ${plural(s.pending, 'change')} waiting` : '';
+  if (!s) return 'Test sync (mock server): connecting…';
+  if (s.offline) return `Offline${wait}`;
+  if (!s.ok) return `Sync failed, retrying soon${wait}`;
+  return `Test sync (mock server): synced ${new Date(s.last).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', second: '2-digit' })}${wait}`;
+}
+async function startSync() {
+  const [{ MockRemoteStore }, { SyncEngine }] = await Promise.all([import('./store-mock.js'), import('./sync.js')]);
+  sync = new SyncEngine({
+    remote: new MockRemoteStore(),
+    meta: store,
+    getRecord: (k, id) => (k === 'c' ? S.cats : S.tasks).get(id),
+    onPull: d => { if (merge(d, true).n) { chipsKey = ''; renderSoon(); } },
+    onStatus: s => { syncState = s; const el = $('#syncStatus'); if (el) el.textContent = syncText(); },
+  });
+  pendingMarks.splice(0).forEach(([k, id]) => sync.mark(k, id));
+  sync.start().catch(warn);
+}
+
+// ---------- boot ----------
+const snap = ls.get('snap', null);
+if (snap) merge(snap);
+render(); // first frame, from the local snapshot
+store.load().catch(e => { warn(e); return { categories: [], tasks: [] }; }).then(d => {
+  merge(d);
+  if (!d.categories.length && S.cats.size) store.saveMany({ categories: [...S.cats.values()], tasks: allTasks() }).catch(warn);
+  if (!S.cats.size) seed();
+  loaded = true;
+  chipsKey = '';
+  render();
+  if (SYNC) startSync();
+});
+
+if ('serviceWorker' in navigator) addEventListener('load', () => navigator.serviceWorker.register('sw.js').catch(warn));

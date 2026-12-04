@@ -1,0 +1,10 @@
+{
+  "name": "keeper",
+  "private": true,
+  "type": "module",
+  "description": "Keeper notes PWA. No build step and no dependencies; this file only exists to run the tests.",
+  "scripts": {
+    "test": "node --test tests/fill.test.js",
+    "start": "python3 -m http.server 8080"
+  }
+}

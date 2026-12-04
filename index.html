@@ -1,0 +1,39 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="theme-color" content="#121212">
+<meta name="color-scheme" content="dark">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="apple-mobile-web-app-title" content="Keeper">
+<meta name="description" content="One note that fills itself from your category notes.">
+<title>Keeper</title>
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" href="icons/icon.svg" type="image/svg+xml">
+<link rel="apple-touch-icon" href="icons/apple-touch-icon.png">
+<link rel="stylesheet" href="styles.css">
+<link rel="modulepreload" href="fill.js">
+<link rel="modulepreload" href="store-local.js">
+<script type="module" src="app.js"></script>
+</head>
+<body data-view="main">
+<div id="app"></div>
+<form id="add" class="bar" autocomplete="off">
+  <div class="bar-in">
+    <ul id="sugg" class="sugg" role="listbox" hidden></ul>
+    <div id="chips" class="chips" aria-label="Category"></div>
+    <input id="addInput" class="inp" type="text" enterkeyhint="send" aria-label="New task" placeholder="Add a task">
+  </div>
+</form>
+<div id="toast" class="toast" role="status" aria-live="polite"></div>
+<dialog id="confirm">
+  <form method="dialog">
+    <p></p>
+    <div class="dlg-btns"><button value="cancel" class="btn">Cancel</button><button value="ok" class="btn danger">Delete</button></div>
+  </form>
+</dialog>
+</body>
+</html>

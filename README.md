@@ -22,6 +22,9 @@ Example: Social (takes 3) is above Cooking (takes 2), so the main note shows
   (− n +), add a new category, and **Export / Import JSON** as a backup.
 - **🔍 search** finds tasks in every category, open or completed.
 
+- **Import list:** ☰ → **Import list**. Tap **Copy prompt for AI**, paste it into your AI with your own list,
+  then paste the AI's answer into the box and tap **Add tasks** (Ctrl/Cmd+Enter on a computer). Format: a line
+  `# Category`, then one task per line. Categories that don't exist yet are created. Undo is offered for 8 seconds.
 - **Install on iPhone/iPad:** ☰ menu → **Add to Home Screen** shows the steps for your device (on Chrome for
   computers it opens the install window directly). Installed, it opens like an app, works offline, and iOS won't clear its data.
 - **Sync between devices:** ☰ menu → enter your sync code once on each device. Changes are sent a couple of seconds

@@ -70,6 +70,11 @@ mark{background:rgba(138,180,248,.3);color:inherit;border-radius:2px}
 .tools{display:flex;flex-wrap:wrap;gap:8px;padding:12px 20px 6px}
 .btn{display:inline-flex;align-items:center;min-height:40px;padding:0 16px;border:1px solid var(--line);border-radius:20px;font-size:14px;cursor:pointer}
 .btn:hover{background:var(--pop)}
+.btn.primary{background:var(--acc);border-color:var(--acc);color:#0b1b33;font-weight:600}
+.imp{padding:12px 0 4px}
+.impbox{display:block;width:calc(100% - 40px);margin:0 20px;min-height:45vh;padding:12px 14px;background:var(--bg);border:1px solid var(--line);border-radius:10px;font-size:15px;line-height:1.5;resize:vertical}
+.impbox:focus{border-color:var(--acc)}
+.impbox::placeholder{color:var(--dim)}
 .danger{color:#f28b82}
 
 .menu{position:absolute;right:0;top:46px;z-index:5;min-width:190px;padding:4px;background:var(--pop);border:1px solid var(--line);border-radius:8px;box-shadow:0 8px 24px rgba(0,0,0,.5)}

@@ -44,7 +44,11 @@ export class SyncEngine {
     this.schedule(QUIET_MS);
   }
 
-  saveOutbox() { this.meta.setMeta('outbox', [...this.outbox]).catch(() => {}); }
+  // Saved once per batch of changes (e.g. an imported list), not once per task.
+  saveOutbox() {
+    clearTimeout(this.saveT);
+    this.saveT = setTimeout(() => this.meta.setMeta('outbox', [...this.outbox]).catch(() => {}), 0);
+  }
 
   schedule(ms) { clearTimeout(this.timer); this.timer = setTimeout(() => this.run(), ms); }
 

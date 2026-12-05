@@ -28,6 +28,7 @@ const I = {
   plus: sv('<path d="M12 5v14M5 12h14"/>'),
   down: sv('<path d="m6 9 6 6 6-6"/>'),
   up: sv('<path d="m6 15 6-6 6 6"/>'),
+  paste: sv('<rect x="5" y="4" width="14" height="17" rx="2"/><path d="M9 4V3h6v1M9 10h6M9 14h6"/>'),
   share: sv('<path d="M12 3v12M8 7l4-4 4 4"/><path d="M6 11H5v10h14V11h-1"/>'),
   install: sv('<rect x="6" y="2" width="12" height="20" rx="2.5"/><path d="M12 7v7m-3-3 3 3 3-3"/>'),
 };
@@ -155,7 +156,7 @@ function parseRoute() {
   const h = location.hash.slice(1) || '/';
   const m = h.match(/^\/c\/(.+)$/);
   if (m) return { v: 'cat', id: decodeURIComponent(m[1]) };
-  return { v: h === '/menu' ? 'menu' : 'main' };
+  return { v: h === '/menu' ? 'menu' : h === '/import' ? 'import' : 'main' };
 }
 function onRoute() { route = parseRoute(); searchQ = null; render(); }
 function go(h) { try { history.pushState({ k: 1 }, '', h); onRoute(); } catch { location.hash = h; } }
@@ -183,7 +184,7 @@ function render() {
     const c = liveCat(route.id);
     if (c) html = vCat(c);
     else if (loaded) return toMain();
-  } else html = route.v === 'menu' ? vMenu() : vMain();
+  } else html = route.v === 'menu' ? vMenu() : route.v === 'import' ? vImport() : vMain();
   rendering = true;
   app.innerHTML = html;
   rendering = false;
@@ -307,11 +308,115 @@ function vMenu() {
       + `<span class="step"><button data-a="dec" data-k="dec:${c.id}" aria-label="Take fewer from ${esc(c.name)}"${c.take > 1 ? '' : ' disabled'}>−</button>`
       + `<span class="n" aria-label="Takes ${c.take} per round">${c.take}</span>`
       + `<button data-a="inc" data-k="inc:${c.id}" aria-label="Take more from ${esc(c.name)}">+</button></span></li>`).join('')
-    + `<li><button class="newcat" data-a="newCat"><span class="plus">${I.plus}</span>New category</button></li></ul>`
+    + `<li><button class="newcat" data-a="newCat"><span class="plus">${I.plus}</span>New category</button></li>`
+    + `<li><button class="newcat" data-a="importList"><span class="plus">${I.paste}</span>Import list</button></li></ul>`
     + `<div class="sep"></div>` + vInstall() + vSync()
     + `<h2 class="sh">Backup</h2><div class="tools"><button class="btn" data-a="export">Export JSON</button>`
     + `<label class="btn">Import JSON<input type="file" accept="application/json,.json" data-a="import" hidden></label></div>`
     + `</section>`;
+}
+
+// ---------- import list (paste an AI-made list) ----------
+// Format: "# Category" on its own line, then one task per line. Bullets/numbers at the start are dropped.
+// Lines before the first "# ..." go to the category selected in the add bar.
+let importText = '';
+const BULLET = /^(?:[-*•]|\d+[.)])\s+/;
+
+function parseList(text) {
+  const groups = new Map(); // lower-case name -> { name, tasks }
+  let g = null;
+  for (let line of text.split('\n')) {
+    line = line.trim();
+    if (!line) continue;
+    if (line[0] === '#') {
+      const name = line.replace(/^#+\s*/, '').trim().slice(0, 60);
+      if (!name) continue;
+      const k = name.toLowerCase();
+      g = groups.get(k) || { name, tasks: [] };
+      groups.set(k, g);
+    } else {
+      if (!g) { const c = liveCat(sel) || cats()[0]; if (!c) continue; g = groups.get(c.name.toLowerCase()) || { name: c.name, tasks: [] }; groups.set(c.name.toLowerCase(), g); }
+      const t = line.replace(BULLET, '');
+      if (t) g.tasks.push(t);
+    }
+  }
+  return [...groups.values()].filter(x => x.tasks.length);
+}
+
+function importSummary(groups) {
+  const n = groups.reduce((s, x) => s + x.tasks.length, 0);
+  if (!n) return 'Paste a list: "# Category" lines, then one task per line.';
+  const have = new Map(cats().map(c => [c.name.toLowerCase(), c.name]));
+  return `${plural(n, 'task')}: ` + groups.map(x => { const h = have.get(x.name.toLowerCase()); return `${h || x.name} ${x.tasks.length}${h ? '' : ' (new)'}`; }).join(' · ');
+}
+
+function vImport() {
+  return `<section class="note"><header class="nh has-back"><button class="ib" data-a="back" aria-label="Back">${I.back}</button><h1>Import list</h1></header>`
+    + `<div class="imp"><textarea class="impbox" data-a="imp" data-k="imp" placeholder="# Work&#10;Send the invoice&#10;&#10;# Social&#10;Call Mia" aria-label="List to import" autocomplete="off" spellcheck="false">${esc(importText)}</textarea>`
+    + `<p class="hint" id="isum">${esc(importSummary(parseList(importText)))}</p>`
+    + `<div class="tools"><button class="btn primary" data-a="doImport">Add tasks</button><button class="btn" data-a="copyPrompt">Copy prompt for AI</button></div></div></section>`;
+}
+
+function doImport() {
+  const groups = parseList(importText);
+  if (!groups.length) return;
+  const byName = new Map(cats().map(c => [c.name.toLowerCase(), c]));
+  const newCats = [], newTasks = [];
+  let order = Math.max(-1, ...cats().map(c => c.order)), t0 = now();
+  for (const g of groups) {
+    let c = byName.get(g.name.toLowerCase());
+    if (!c) {
+      c = { id: crypto.randomUUID(), name: g.name, order: ++order, take: 2, color: pickColor(), createdAt: t0, updatedAt: t0, deleted: false };
+      S.cats.set(c.id, c);
+      byName.set(g.name.toLowerCase(), c);
+      newCats.push(c);
+    }
+    // createdAt goes up by 1 ms per task so they keep the pasted order.
+    for (const text of g.tasks) newTasks.push({ id: crypto.randomUUID(), categoryId: c.id, text, createdAt: t0, updatedAt: t0++, doneAt: null, deleted: false });
+  }
+  bulkSave(newCats, newTasks);
+  importText = '';
+  go('#/');
+  toast(`Added ${plural(newTasks.length, 'task')}`, () => {
+    const u = now();
+    for (const r of [...newCats, ...newTasks]) { r.deleted = true; r.updatedAt = Math.max(u, r.updatedAt + 1); }
+    bulkSave(newCats, newTasks);
+    render();
+  }, 8000);
+}
+
+// Many records at once: one IndexedDB transaction, one sync request.
+function bulkSave(categories, tasks) {
+  for (const c of categories) { S.cats.set(c.id, c); mark('c', c.id); }
+  for (const t of tasks) { S.tasks.set(t.id, t); mark('t', t.id); }
+  store.saveMany({ categories, tasks }).catch(warn);
+  chipsKey = '';
+  touched(true);
+}
+
+function aiPrompt() {
+  return `Turn the list below into tasks for my notes app.
+
+Rules:
+- Put each task under one of these categories: ${cats().map(c => c.name).join(', ')}.
+- Only if a task fits none of them, make a new short category name.
+- One task per line, short, starting with a verb.
+- Reply with ONLY the tasks in exactly this format. No intro, no notes, no bold, no bullets, no numbers:
+
+# Category
+Task
+Task
+
+# Another category
+Task
+
+My list:
+`;
+}
+
+async function copyPrompt() {
+  try { await navigator.clipboard.writeText(aiPrompt()); toast('Prompt copied. Paste it into your AI with your list.'); }
+  catch { importText = aiPrompt(); render(); toast("Couldn't copy, so the prompt is in the box: select it and copy"); }
 }
 
 // ---------- install to home screen ----------
@@ -462,12 +567,12 @@ const syncSend = () => sendBtn.classList.toggle('ready', inp.value.trim() !== ''
 // ---------- toast & confirm ----------
 const toastEl = $('#toast');
 let toastT;
-function toast(msg, undo) {
+function toast(msg, undo, ms) {
   toastEl.innerHTML = `<span>${esc(msg)}</span>` + (undo ? '<button type="button">Undo</button>' : '');
   toastEl.classList.add('show');
   if (undo) toastEl.querySelector('button').onclick = () => { hideToast(); undo(); };
   clearTimeout(toastT);
-  toastT = setTimeout(hideToast, undo ? 5000 : 1600);
+  toastT = setTimeout(hideToast, ms || (undo ? 5000 : 1600));
 }
 function hideToast() { toastEl.classList.remove('show'); }
 
@@ -527,6 +632,9 @@ document.addEventListener('click', e => {
     case 'inc': case 'dec': if (c) { c.take = Math.max(1, (c.take | 0) + (el.dataset.a === 'inc' ? 1 : -1)); putCat(c); } break;
     case 'open': go('#/c/' + id); break;
     case 'newCat': newCat(); break;
+    case 'importList': go('#/import'); break;
+    case 'copyPrompt': copyPrompt(); break;
+    case 'doImport': doImport(); break;
     case 'more': $('#moreMenu').toggleAttribute('hidden'); break;
     case 'delCat': $('#moreMenu').setAttribute('hidden', ''); deleteCat(liveCat(route.id)); break;
     case 'export': exportJSON(); break;
@@ -569,6 +677,9 @@ document.addEventListener('input', e => {
   } else if (a === 'rename') {
     const c = liveCat(route.id);
     if (c && el.value.trim()) { c.name = el.value.trim(); putCat(c, true); }
+  } else if (a === 'imp') {
+    importText = el.value;
+    $('#isum').textContent = importSummary(parseList(importText));
   } else if (a === 'q') {
     searchQ = el.value;
     $('#body').innerHTML = searchBody();
@@ -579,6 +690,7 @@ document.addEventListener('keydown', e => {
   const el = e.target, a = el.dataset?.a;
   if (e.isComposing) return;
   if (el === inp) return addKeys(e);
+  if (a === 'imp' && e.key === 'Enter' && (e.metaKey || e.ctrlKey)) { e.preventDefault(); doImport(); return; }
   if (a === 'draft' && e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); commitDraft(true); return; }
   if (a === 'edit') {
     if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); $('[data-a=draft]', app)?.focus(); }

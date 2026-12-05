@@ -16,9 +16,6 @@ export class MockRemoteStore {
 
   write(db) { localStorage.setItem(KEY, JSON.stringify(db)); }
 
-  // A server clock that always moves forward, so `since` never misses a record.
-  tick(db) { return (db.clock = Math.max(Date.now(), db.clock + 1)); }
-
   async request(fn) {
     await sleep(150 + Math.random() * 250);
     const roll = Math.random();
@@ -28,31 +25,34 @@ export class MockRemoteStore {
     return out;
   }
 
+  changes(db, since) {
+    const pick = map => Object.values(map).filter(r => r._s > since).map(({ _s, ...r }) => r);
+    return { categories: pick(db.categories), tasks: pick(db.tasks) };
+  }
+
   // GET /api/sync?since=<ts>: records the server received after `since`.
   pull(since = 0) {
     return this.request(() => {
       const db = this.read();
-      const pick = map => Object.values(map).filter(r => r._s > since).map(({ _s, ...r }) => r);
-      const serverTime = this.tick(db);
-      this.write(db);
-      return { categories: pick(db.categories), tasks: pick(db.tasks), serverTime };
+      return { ...this.changes(db, since), serverTime: db.clock };
     });
   }
 
-  // POST /api/sync: merge with the newest-updatedAt-wins rule.
-  push({ categories = [], tasks = [] }) {
+  // POST /api/sync: merge with the newest-updatedAt-wins rule; also returns changes after `since`.
+  push({ categories = [], tasks = [] }, since) {
     const body = JSON.parse(JSON.stringify({ categories, tasks }));
     return this.request(() => {
       const db = this.read();
-      const now = this.tick(db);
+      const now = Math.max(Date.now(), db.clock + 1);
+      let changed = false;
       for (const [kind, list] of [['categories', body.categories], ['tasks', body.tasks]]) {
         for (const r of list) {
           const cur = db[kind][r.id];
-          if (!cur || r.updatedAt > cur.updatedAt) db[kind][r.id] = { ...r, _s: now };
+          if (!cur || r.updatedAt > cur.updatedAt) { db[kind][r.id] = { ...r, _s: now }; changed = true; }
         }
       }
-      this.write(db);
-      return { serverTime: now };
+      if (changed) { db.clock = now; this.write(db); }
+      return { ...(since != null ? this.changes(db, since) : {}), serverTime: db.clock };
     });
   }
 }

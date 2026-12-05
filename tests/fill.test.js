@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { fill } from '../fill.js';
+import { fill } from '../public/fill.js';
 
 const cat = (id, order, take, extra = {}) => ({ id, name: id, order, take, deleted: false, ...extra });
 let seq = 0;

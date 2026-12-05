@@ -2,9 +2,12 @@
   "name": "keeper",
   "private": true,
   "type": "module",
-  "description": "Keeper notes PWA. No build step and no dependencies; this file only exists to run the tests.",
+  "description": "Keeper notes PWA. The app (public/) has no build step and no dependencies; @netlify/blobs is only used by the server function.",
   "scripts": {
     "test": "node --test tests/fill.test.js",
-    "start": "python3 -m http.server 8080"
+    "dev": "netlify dev"
+  },
+  "dependencies": {
+    "@netlify/blobs": "^11.1.12"
   }
 }

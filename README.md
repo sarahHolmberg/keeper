@@ -22,17 +22,27 @@ Example: Social (takes 3) is above Cooking (takes 2), so the main note shows
   (− n +), add a new category, and **Export / Import JSON** as a backup.
 - **🔍 search** finds tasks in every category, open or completed.
 
-**Install on iPhone/iPad:** open the site in Safari (or Chrome), tap Share → *Add to Home Screen*.
-Installed, it works offline and iOS won't clear its data. Until sync exists (Phase 2), use Export JSON now and then as a backup.
+- **Install on iPhone/iPad:** ☰ menu → **Add to Home Screen** shows the steps for your device (on Chrome for
+  computers it opens the install window directly). Installed, it opens like an app, works offline, and iOS won't clear its data.
+- **Sync between devices:** ☰ menu → enter your sync code once on each device. Changes are sent a couple of seconds
+  after you stop typing (and right away when you leave the app), and each device picks up the others' changes when you
+  open it or come back to it. There is no timed checking in the background, to save Netlify credits.
 
-## Status
+## Putting it on Netlify (one time)
 
-Phase 1 is done: everything works on the device itself, offline, and syncing is built and tested against a
-pretend server. Phase 2 (the real Netlify server, so phone and computer share notes) is next.
+1. In Netlify: **Add new project → Import an existing project → GitHub →** choose `keeper`. The settings are read
+   from `netlify.toml` (publish folder `public`, functions in `netlify/functions`), so leave the build fields as they are.
+2. **Project configuration → Environment variables → Add a variable:** key `KEEPER_TOKEN`, value: a long password you
+   make up (this is your sync code). Then **Deploys → Trigger deploy** once so the function sees it.
+3. **Project configuration → Build & deploy → Branches and deploy contexts:** set *Branch deploys* to **None** and
+   *Deploy previews* to **None**. (`netlify.toml` also skips any build that isn't production, as a second safety.)
+4. Open the site, ☰ → enter the sync code. Do the same on your other devices.
 
 ## For developers
 
-Plain HTML, CSS and JavaScript modules. No framework, no build step, no dependencies.
+Plain HTML, CSS and JavaScript modules. No framework, no build step, no dependencies in the app.
+
+All app files live in `public/` (that's what Netlify publishes). The server part is `netlify/functions/sync.mjs`.
 
 | File | What it does |
 |---|---|
@@ -41,16 +51,22 @@ Plain HTML, CSS and JavaScript modules. No framework, no build step, no dependen
 | `fill.js` | The fill algorithm (pure function) |
 | `store-local.js` | IndexedDB storage on the device (source of truth) |
 | `store-mock.js` | Pretend server for testing sync (`?mock=1`) |
-| `sync.js` | Sync engine: outbox, push, pull, newest-edit-wins merge |
+| `store-remote.js` | Talks to the Netlify sync function (sync code sent as `Authorization: Bearer …`) |
+| `sync.js` | Sync engine: outbox, send/fetch in one request, newest-edit-wins merge |
+| `../netlify/functions/sync.mjs` | Server: `GET`/`POST /api/sync`, stores everything in one Netlify Blob, checks `KEEPER_TOKEN` |
 | `sw.js` | Service worker: caches every file so the app works offline |
 
-Run it locally:
+Run the app alone (no sync server):
 
 ```bash
-python3 -m http.server 8080
+cd public && python3 -m http.server 8080
 ```
 
-Then open http://localhost:8080. Run the tests (Node 20+):
+Run it with the sync server, exactly as on Netlify, without spending credits (needs the Netlify CLI and `npm install`):
+
+```bash
+KEEPER_TOKEN=pick-a-test-code npx netlify dev
+``` Run the tests (Node 20+):
 
 ```bash
 npm test
@@ -59,7 +75,7 @@ npm test
 **Testing sync without a server:** open `http://localhost:8080/?mock=1&device=A` in one tab and
 `http://localhost:8080/?mock=1&device=B` in another. Each `device` has its own local data; both talk to the same
 pretend server (stored in this browser), which adds 150–400 ms of delay and fails about 5% of requests.
-Changes show up in the other tab when you switch to it, or within 60 seconds. The ☰ menu shows sync status.
+Changes show up in the other tab when you switch to it. The ☰ menu shows sync status.
 
 **Releasing a change:** bump `VERSION` in `sw.js`, or installed copies keep the old files. The new version
 loads on the next open after that.
@@ -68,8 +84,13 @@ Notes on choices the spec left open:
 
 - Starter categories have fixed ids (`starter-work`, …) so two fresh devices don't create duplicates when they sync.
 - Categories carry an extra `color` number (index into a fixed palette) so each keeps its color.
-- The pretend server filters `since` by when *it* received a record, not by the record's `updatedAt`.
-  The Netlify function should do the same, otherwise an edit made offline (with an older timestamp) could be missed.
+- The server filters `since` by when *it* received a record, not by the record's `updatedAt`, so an edit made
+  offline (with an older timestamp) is never missed.
+- `POST /api/sync` also accepts `since` and returns the changes after it, so sending and fetching is one request.
+- Saves from two devices at the same moment can't overwrite each other: the server only writes if nobody else wrote
+  since it read, and otherwise retries (Netlify Blobs `onlyIfMatch`).
+- No 60-second polling (the spec asked for it, but Netlify credits are limited): the app syncs on open, on coming back
+  to it, when the network returns, and after edits.
 - A small copy of the data is kept in `localStorage` so the very first frame can draw before IndexedDB answers.
 
 Budget: about 17 KB gzipped for all shipped HTML, CSS and JS (limit 30 KB). Lighthouse (mobile): Performance 100,

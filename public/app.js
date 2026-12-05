@@ -9,7 +9,7 @@ const $$ = (s, r = document) => [...r.querySelectorAll(s)];
 const params = new URLSearchParams(location.search);
 const DEVICE = (params.get('device') || '').replace(/[^\w-]/g, ''); // ?device=A: separate local data, for sync tests
 const NS = 'keeper' + (DEVICE ? '-' + DEVICE : '');
-const SYNC = params.has('mock'); // Phase 1: sync only against the mock server
+const MOCK = params.has('mock'); // ?mock=1: sync against the pretend server (for testing)
 const ls = {
   get(k, d) { try { const v = localStorage.getItem(NS + ':' + k); return v == null ? d : JSON.parse(v); } catch { return d; } },
   set(k, v) { try { localStorage.setItem(NS + ':' + k, JSON.stringify(v)); } catch {} },
@@ -28,6 +28,8 @@ const I = {
   plus: sv('<path d="M12 5v14M5 12h14"/>'),
   down: sv('<path d="m6 9 6 6 6-6"/>'),
   up: sv('<path d="m6 15 6-6 6 6"/>'),
+  share: sv('<path d="M12 3v12M8 7l4-4 4 4"/><path d="M6 11H5v10h14V11h-1"/>'),
+  install: sv('<rect x="6" y="2" width="12" height="20" rx="2.5"/><path d="M12 7v7m-3-3 3 3 3-3"/>'),
 };
 
 // ---------- state ----------
@@ -36,6 +38,9 @@ const store = new LocalStore(NS);
 const draft = {}; // unsaved "+ List item" text per category
 let sync = null, syncState = null, loaded = false;
 const pendingMarks = [];
+let token = ls.get('token', ''); // sync code, entered once per device in the menu
+const syncOn = () => MOCK || !!token;
+let showInstall = false, installPrompt = null;
 let route = parseRoute(), shownRoute = null, searchQ = null, highlight = null, focusAfter = null;
 let sel = ls.get('lastCat', null);
 
@@ -57,7 +62,7 @@ const okTask = t => t && typeof t.id === 'string' && typeof t.categoryId === 'st
 
 // ---------- writes ----------
 const stamp = r => { r.updatedAt = Math.max(now(), (r.updatedAt || 0) + 1); };
-function mark(k, id) { if (SYNC) sync ? sync.mark(k, id) : pendingMarks.push([k, id]); }
+function mark(k, id) { if (syncOn()) sync ? sync.mark(k, id) : pendingMarks.push([k, id]); }
 function putCat(c, quiet) { stamp(c); S.cats.set(c.id, c); store.saveCategory(c).catch(warn); mark('c', c.id); touched(quiet); }
 function putTask(t, quiet) { stamp(t); S.tasks.set(t.id, t); store.saveTask(t).catch(warn); mark('t', t.id); touched(quiet); }
 
@@ -303,10 +308,72 @@ function vMenu() {
       + `<span class="n" aria-label="Takes ${c.take} per round">${c.take}</span>`
       + `<button data-a="inc" data-k="inc:${c.id}" aria-label="Take more from ${esc(c.name)}">+</button></span></li>`).join('')
     + `<li><button class="newcat" data-a="newCat"><span class="plus">${I.plus}</span>New category</button></li></ul>`
-    + `<div class="sep"></div><div class="tools"><button class="btn" data-a="export">Export JSON</button>`
+    + `<div class="sep"></div>` + vInstall() + vSync()
+    + `<h2 class="sh">Backup</h2><div class="tools"><button class="btn" data-a="export">Export JSON</button>`
     + `<label class="btn">Import JSON<input type="file" accept="application/json,.json" data-a="import" hidden></label></div>`
-    + (SYNC ? `<p class="hint" id="syncStatus">${esc(syncText())}</p>` : '')
     + `</section>`;
+}
+
+// ---------- install to home screen ----------
+const UA = navigator.userAgent;
+const IOS = /iPhone|iPad|iPod/.test(UA) || (/Macintosh/.test(UA) && navigator.maxTouchPoints > 1); // iPadOS says "Macintosh"
+const installed = () => matchMedia('(display-mode: standalone)').matches || navigator.standalone === true;
+addEventListener('beforeinstallprompt', e => { e.preventDefault(); installPrompt = e; if (route.v === 'menu') render(); });
+addEventListener('appinstalled', () => { installPrompt = null; showInstall = false; if (route.v === 'menu') render(); });
+
+function vInstall() {
+  if (installed()) return '';
+  const ipad = /iPad/.test(UA) || /Macintosh/.test(UA);
+  const share = `<span class="ico">${I.share}</span>`;
+  let steps = '';
+  if (showInstall) {
+    if (IOS && /CriOS/.test(UA)) {
+      steps = `<li>Tap the Share button ${share} at the right end of the address bar.</li><li>Tap <b>Add to Home Screen</b> (tap <b>More</b> first if you don't see it).</li><li>Tap <b>Add</b>.</li>`;
+    } else if (IOS) {
+      steps = `<li>Tap the Share button ${share} ${ipad ? 'at the top right' : 'at the bottom of the screen'}.</li><li>Scroll down and tap <b>Add to Home Screen</b>.</li><li>Tap <b>Add</b>.</li>`;
+    } else {
+      steps = `<li>In Chrome, click the install icon at the right end of the address bar, or open the ⋮ menu and choose <b>Cast, save and share → Install page as app</b>.</li>`;
+    }
+    steps = `<ol class="steps">${steps}</ol><p class="hint">Keeper then opens from your home screen like an app, works offline, and your notes stay safe.</p>`;
+  }
+  return `<div class="tools"><button class="btn" data-a="install" aria-expanded="${showInstall}">${I.install}Add to Home Screen</button></div>${steps}`;
+}
+
+async function install() {
+  if (installPrompt) {
+    installPrompt.prompt();
+    await installPrompt.userChoice.catch(() => {});
+    installPrompt = null;
+  } else showInstall = !showInstall;
+  render();
+}
+
+// ---------- sync code (Netlify) ----------
+function vSync() {
+  if (MOCK) return `<h2 class="sh">Sync</h2><p class="hint" id="syncStatus">${esc(syncText())}</p>`;
+  if (!token) {
+    return `<h2 class="sh">Sync between devices</h2>`
+      + `<form class="tools" data-f="token"><input class="inp code" name="code" type="password" autocomplete="off" placeholder="Sync code" aria-label="Sync code" required>`
+      + `<button class="btn">Turn on sync</button></form>`
+      + `<p class="hint">Use the same code on your phone and computer. It is the KEEPER_TOKEN set in Netlify.</p>`;
+  }
+  return `<h2 class="sh">Sync</h2><p class="hint" id="syncStatus">${esc(syncText())}</p>`
+    + `<div class="tools"><button class="btn" data-a="syncNow">Sync now</button><button class="btn" data-a="removeToken">Remove sync code</button></div>`;
+}
+
+function saveToken(code) {
+  token = code.trim();
+  if (!token) return;
+  ls.set('token', token);
+  if (sync) { sync.remote.token = token; sync.stopped = false; sync.run(); } else startSync();
+  render();
+}
+
+async function removeToken() {
+  token = '';
+  ls.set('token', '');
+  if (sync) await sync.reset(); else await store.setMeta('since', 0).catch(warn);
+  location.reload();
 }
 
 // ---------- quick-add bar ----------
@@ -370,6 +437,11 @@ function addKeys(e) {
   }
   if (e.key === 'Escape') inp.blur();
 }
+document.addEventListener('submit', e => {
+  if (e.target.dataset.f !== 'token') return;
+  e.preventDefault();
+  saveToken(new FormData(e.target).get('code') || '');
+});
 $('#add').addEventListener('submit', e => {
   e.preventDefault();
   const text = inp.value.trim(), c = liveCat(sel);
@@ -454,6 +526,9 @@ document.addEventListener('click', e => {
     case 'more': $('#moreMenu').toggleAttribute('hidden'); break;
     case 'delCat': $('#moreMenu').setAttribute('hidden', ''); deleteCat(liveCat(route.id)); break;
     case 'export': exportJSON(); break;
+    case 'install': install(); break;
+    case 'syncNow': if (sync) { sync.stopped = false; sync.run(); } break;
+    case 'removeToken': removeToken(); break;
     case 'chip': selectCat(id); inp.focus(); break;
     case 'pick': pickSuggestion(liveCat(id)); break;
     case 'addFocus': $('[data-a=draft]', app)?.focus(); break;
@@ -560,21 +635,24 @@ let rz;
 addEventListener('resize', () => { clearTimeout(rz); rz = setTimeout(autosizeAll, 100); });
 addEventListener('pagehide', saveSnap);
 
-// ---------- sync (Phase 1: mock server only) ----------
+// ---------- sync ----------
 function syncText() {
   const s = syncState;
   const wait = s && s.pending ? ` · ${plural(s.pending, 'change')} waiting` : '';
-  if (!s) return 'Test sync (mock server): connecting…';
-  if (s.offline) return `Offline${wait}`;
-  if (!s.ok) return `Sync failed, retrying soon${wait}`;
-  return `Test sync (mock server): synced ${new Date(s.last).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', second: '2-digit' })}${wait}`;
+  const who = MOCK ? 'Test sync (pretend server)' : 'Sync';
+  if (!s) return `${who}: connecting…`;
+  if (s.auth) return 'That sync code was not accepted. Remove it and enter the right one.';
+  if (s.offline) return `Offline${wait}. Changes will be sent when you're back online.`;
+  if (!s.ok) return `Couldn't reach the server, will retry${wait}`;
+  return `${who}: up to date, ${new Date(s.last).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', second: '2-digit' })}${wait}`;
 }
 async function startSync() {
-  const [{ MockRemoteStore }, { SyncEngine }] = await Promise.all([import('./store-mock.js'), import('./sync.js')]);
+  const [remoteMod, { SyncEngine }] = await Promise.all([import(MOCK ? './store-mock.js' : './store-remote.js'), import('./sync.js')]);
   sync = new SyncEngine({
-    remote: new MockRemoteStore(),
+    remote: MOCK ? new remoteMod.MockRemoteStore() : new remoteMod.RemoteStore(token),
     meta: store,
     getRecord: (k, id) => (k === 'c' ? S.cats : S.tasks).get(id),
+    allKeys: () => [...[...S.cats.keys()].map(id => 'c:' + id), ...[...S.tasks.keys()].map(id => 't:' + id)],
     onPull: d => { if (merge(d, true).n) { chipsKey = ''; renderSoon(); } },
     onStatus: s => { syncState = s; const el = $('#syncStatus'); if (el) el.textContent = syncText(); },
   });
@@ -593,7 +671,7 @@ store.load().catch(e => { warn(e); return { categories: [], tasks: [] }; }).then
   loaded = true;
   chipsKey = '';
   render();
-  if (SYNC) startSync();
+  if (syncOn()) startSync();
 });
 
 if ('serviceWorker' in navigator) addEventListener('load', () => navigator.serviceWorker.register('sw.js').catch(warn));

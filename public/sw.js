@@ -1,14 +1,15 @@
 // Service worker: cache-first for everything, so the app works fully offline after the first visit.
+// Files are fetched fresh (not from the browser's HTTP cache) when a new version installs.
 // When you change any file, bump VERSION so phones pick up the new files (they arrive on the next open).
-const VERSION = 'keeper-v1';
+const VERSION = 'keeper-v2';
 const FILES = [
-  './', 'index.html', 'styles.css', 'app.js', 'fill.js', 'store-local.js', 'store-mock.js', 'sync.js',
+  './', 'index.html', 'styles.css', 'app.js', 'fill.js', 'store-local.js', 'store-mock.js', 'store-remote.js', 'sync.js',
   'manifest.webmanifest', 'icons/icon.svg', 'icons/icon-192.png', 'icons/icon-512.png',
   'icons/icon-maskable-512.png', 'icons/apple-touch-icon.png',
 ];
 
 self.addEventListener('install', e => {
-  e.waitUntil(caches.open(VERSION).then(c => c.addAll(FILES)).then(() => self.skipWaiting()));
+  e.waitUntil(caches.open(VERSION).then(c => c.addAll(FILES.map(f => new Request(f, { cache: 'reload' })))).then(() => self.skipWaiting()));
 });
 
 self.addEventListener('activate', e => {

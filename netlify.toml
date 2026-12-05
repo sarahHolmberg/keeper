@@ -1,0 +1,34 @@
+# Netlify settings for Keeper. No build step: the app in public/ is published as it is.
+[build]
+  publish = "public"
+  functions = "netlify/functions"
+  # Netlify charges credits per deploy: only build production (the main branch).
+  # Deploy previews and branch deploys are skipped (exit code 0 means "skip this build").
+  ignore = "test \"$CONTEXT\" != \"production\""
+
+[[redirects]]
+  from = "/api/*"
+  to = "/.netlify/functions/:splat"
+  status = 200
+  force = true
+
+# The page and the service worker must always be checked for updates.
+[[headers]]
+  for = "/"
+  [headers.values]
+    Cache-Control = "no-cache"
+[[headers]]
+  for = "/index.html"
+  [headers.values]
+    Cache-Control = "no-cache"
+[[headers]]
+  for = "/sw.js"
+  [headers.values]
+    Cache-Control = "no-cache"
+# Icons never change under the same name.
+[[headers]]
+  for = "/icons/*"
+  [headers.values]
+    Cache-Control = "public, max-age=31536000, immutable"
+# Everything else (app code) keeps Netlify's default: cached, but checked for a newer copy.
+# The service worker serves the app from its own cache anyway, so this costs nothing day to day.

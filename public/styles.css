@@ -44,7 +44,18 @@ textarea.txt::placeholder{color:var(--dim)}
 .plus{flex:none;width:44px;height:44px;display:grid;place-items:center;color:var(--dim)}
 .plus svg{width:20px;height:20px}
 .sep{height:1px;background:var(--line);margin:4px 20px}
-.ctoggle{display:flex;align-items:center;gap:8px;width:100%;min-height:44px;padding:0 20px;color:var(--dim);font-size:15px;text-align:left}
+.chead{display:flex;align-items:center}
+.ctoggle{flex:1;display:flex;align-items:center;gap:8px;min-width:0;min-height:44px;padding:0 20px;color:var(--dim);font-size:15px;text-align:left}
+.clr{flex:none;min-height:44px;padding:0 20px 0 12px;color:var(--dim);font-size:14px}
+.clr:hover{color:var(--tx)}
+.cp{flex:none;position:relative;width:36px;height:44px;display:grid;place-items:center;color:var(--dim);-webkit-touch-callout:none;-webkit-user-select:none;user-select:none}
+.cp svg{width:17px;height:17px;position:relative}
+.cp::before{content:"";position:absolute;left:2px;top:6px;width:32px;height:32px;border-radius:50%;background:rgba(138,180,248,.25);transform:scale(0)}
+.cp.holding::before{transition:transform .45s linear;transform:scale(1)}
+.cp.armed{color:var(--acc)}
+.dlg-t{display:block;margin-bottom:12px;font-weight:500}
+#renameDlg{width:min(360px,calc(100% - 32px))}
+.dlg-btns.rev{flex-direction:row-reverse;justify-content:flex-start}
 .ctoggle svg{width:18px;height:18px;transition:transform .15s}
 .ctoggle[aria-expanded=false] svg{transform:rotate(-90deg)}
 .empty{margin:0;padding:22px 20px;color:var(--dim)}

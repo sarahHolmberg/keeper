@@ -38,5 +38,13 @@
     <div class="dlg-btns"><button value="cancel" class="btn">Cancel</button><button value="ok" class="btn danger">Delete</button></div>
   </form>
 </dialog>
+<dialog id="renameDlg">
+  <form method="dialog">
+    <label for="renameIn" class="dlg-t">Rename category</label>
+    <input id="renameIn" class="inp" maxlength="60" autocomplete="off" enterkeyhint="done">
+    <!-- Save comes first so Enter saves; CSS shows it on the right. -->
+    <div class="dlg-btns rev"><button value="ok" class="btn primary">Save</button><button value="cancel" class="btn" formnovalidate>Cancel</button></div>
+  </form>
+</dialog>
 </body>
 </html>

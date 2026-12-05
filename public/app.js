@@ -31,6 +31,7 @@ const I = {
   paste: sv('<rect x="5" y="4" width="14" height="17" rx="2"/><path d="M9 4V3h6v1M9 10h6M9 14h6"/>'),
   share: sv('<path d="M12 3v12M8 7l4-4 4 4"/><path d="M6 11H5v10h14V11h-1"/>'),
   install: sv('<rect x="6" y="2" width="12" height="20" rx="2.5"/><path d="M12 7v7m-3-3 3 3 3-3"/>'),
+  copy: sv('<rect x="9" y="9" width="11" height="11" rx="2"/><path d="M5 15V6a2 2 0 0 1 2-2h8"/>'),
 };
 
 // ---------- state ----------
@@ -151,6 +152,87 @@ async function deleteCat(c) {
 
 function selectCat(id) { sel = id; ls.set('lastCat', id); renderChips(); }
 
+// "Clear all" in a Completed section: deletes every completed task there (main note = all categories). Undo for 8 s.
+function clearDone(key) {
+  const ts = allTasks().filter(t => !t.deleted && t.doneAt != null && (key === 'main' ? liveCat(t.categoryId) : t.categoryId === route.id));
+  if (!ts.length) return;
+  ts.forEach(t => { t.deleted = true; stamp(t); });
+  bulkSave([], ts);
+  render();
+  toast(`Cleared ${plural(ts.length, 'completed task')}`, () => {
+    ts.forEach(t => { t.deleted = false; stamp(t); });
+    bulkSave([], ts);
+    render();
+  }, 8000);
+}
+
+// Double-tap a category name (menu list or add-bar chip) to rename it in a small dialog.
+let lastTap = { k: null, t: 0 }, tapT;
+function tapOrDouble(k, single, double, delaySingle) {
+  const t = now();
+  clearTimeout(tapT);
+  if (lastTap.k === k && t - lastTap.t < 320) { lastTap = { k: null, t: 0 }; double(); return; }
+  lastTap = { k, t };
+  if (!single) return;
+  if (delaySingle) tapT = setTimeout(single, 280); else single();
+}
+function renameBox(c) {
+  if (!c) return;
+  const d = $('#renameDlg'), i = $('#renameIn');
+  i.value = c.name;
+  d.returnValue = '';
+  d.showModal();
+  i.focus();
+  i.select();
+  d.addEventListener('close', () => {
+    const v = i.value.trim().slice(0, 60);
+    if (d.returnValue === 'ok' && v && v !== c.name && !c.deleted) { c.name = v; putCat(c); toast(`Renamed to “${v}”`); }
+  }, { once: true });
+}
+
+// Hold the small copy button next to a category for about half a second, then let go: copies the name.
+// The copy happens on release (a user gesture), which the clipboard needs on iPhone.
+let hold = null, copiedAt = 0;
+document.addEventListener('pointerdown', e => {
+  const b = e.target.closest?.('[data-a=copy]');
+  if (!b) return;
+  const h = hold = { b, armed: false, x: e.clientX, y: e.clientY };
+  h.timer = setTimeout(() => { h.armed = true; b.classList.add('armed'); navigator.vibrate?.(12); }, 450);
+  b.classList.add('holding');
+});
+function endHold(ok) {
+  if (!hold) return;
+  const h = hold;
+  hold = null;
+  clearTimeout(h.timer);
+  h.b.classList.remove('holding', 'armed');
+  if (ok && h.armed) { copiedAt = now(); copyName(h.b); }
+}
+document.addEventListener('pointerup', () => endHold(true));
+document.addEventListener('pointercancel', () => endHold(false));
+document.addEventListener('pointermove', e => { if (hold && Math.hypot(e.clientX - hold.x, e.clientY - hold.y) > 12) endHold(false); });
+document.addEventListener('contextmenu', e => { if (e.target.closest?.('[data-a=copy]')) e.preventDefault(); });
+
+function copyName(el) {
+  const c = liveCat(el.closest('[data-id]')?.dataset.id);
+  if (c) writeClip(c.name).then(ok => toast(ok ? `Copied “${c.name}”` : "Couldn't copy"));
+}
+async function writeClip(s) {
+  try { await navigator.clipboard.writeText(s); return true; } catch {}
+  // Older fallback.
+  const ta = document.createElement('textarea');
+  ta.value = s;
+  ta.readOnly = true;
+  ta.style.cssText = 'position:fixed;top:0;left:0;opacity:0';
+  document.body.append(ta);
+  ta.select();
+  ta.setSelectionRange(0, s.length);
+  let ok = false;
+  try { ok = document.execCommand('copy'); } catch {}
+  ta.remove();
+  return ok;
+}
+
 // ---------- routing ----------
 function parseRoute() {
   const h = location.hash.slice(1) || '/';
@@ -240,7 +322,8 @@ function row(t, { label, edit }) {
 function completed(done, key, opts) {
   if (!done.length) return '';
   const open = ls.get('cc:' + key, false);
-  return `<div class="sep"></div><button class="ctoggle" data-a="toggleDone" data-key="${key}" data-k="cc:${key}" aria-expanded="${open}">${I.down}<span>${plural(done.length, 'Completed item')}</span></button>`
+  return `<div class="sep"></div><div class="chead"><button class="ctoggle" data-a="toggleDone" data-key="${key}" data-k="cc:${key}" aria-expanded="${open}">${I.down}<span>${plural(done.length, 'Completed item')}</span></button>`
+    + `<button class="clr" data-a="clearDone" data-key="${key}" data-k="clr:${key}">Clear all</button></div>`
     + (open ? `<ul class="list">${done.map(t => row(t, opts)).join('')}</ul>` : '');
 }
 
@@ -299,11 +382,12 @@ function vMenu() {
   const counts = new Map();
   for (const t of allTasks()) if (!t.deleted && t.doneAt == null) counts.set(t.categoryId, (counts.get(t.categoryId) || 0) + 1);
   return `<section class="note"><header class="nh has-back"><button class="ib" data-a="back" aria-label="Back">${I.back}</button><h1>Categories</h1></header>`
-    + `<p class="hint">Higher in the list = shown first. The number is how many tasks to take from it each round.</p>`
+    + `<p class="hint">Higher in the list = shown first. The number is how many tasks to take from it each round. Double-tap a name to rename it; hold the copy button to copy it.</p>`
     + `<ul class="list">` + cs.map((c, i) => `<li class="crow" data-id="${c.id}" style="--c:${color(c)}">`
       + `<span class="arrows"><button data-a="up" data-k="up:${c.id}" aria-label="Move ${esc(c.name)} up"${i ? '' : ' disabled'}>${I.up}</button>`
       + `<button data-a="down" data-k="dn:${c.id}" aria-label="Move ${esc(c.name)} down"${i < cs.length - 1 ? '' : ' disabled'}>${I.down}</button></span>`
       + `<button class="cname" data-a="open"><span class="dot"></span><span>${esc(c.name)}</span></button>`
+      + `<button class="cp" data-a="copy" aria-label="Copy the name ${esc(c.name)} (hold)" title="Hold to copy name">${I.copy}</button>`
       + `<span class="count" title="Open tasks">${counts.get(c.id) || ''}</span>`
       + `<span class="step"><button data-a="dec" data-k="dec:${c.id}" aria-label="Take fewer from ${esc(c.name)}"${c.take > 1 ? '' : ' disabled'}>−</button>`
       + `<span class="n" aria-label="Takes ${c.take} per round">${c.take}</span>`
@@ -630,7 +714,16 @@ document.addEventListener('click', e => {
     case 'up': move(id, -1); break;
     case 'down': move(id, 1); break;
     case 'inc': case 'dec': if (c) { c.take = Math.max(1, (c.take | 0) + (el.dataset.a === 'inc' ? 1 : -1)); putCat(c); } break;
-    case 'open': go('#/c/' + id); break;
+    case 'open':
+      // One tap opens the note (after a short wait, to tell it apart from a double-tap, which renames).
+      if (!e.detail) go('#/c/' + id);
+      else tapOrDouble('o:' + id, () => { if (route.v === 'menu') go('#/c/' + id); }, () => renameBox(liveCat(id)), true);
+      break;
+    case 'copy':
+      if (!e.detail) copyName(el); // keyboard: copy right away
+      else if (now() - copiedAt > 800) toast('Hold to copy the name');
+      break;
+    case 'clearDone': clearDone(el.dataset.key); break;
     case 'newCat': newCat(); break;
     case 'importList': go('#/import'); break;
     case 'copyPrompt': copyPrompt(); break;
@@ -641,7 +734,7 @@ document.addEventListener('click', e => {
     case 'install': install(); break;
     case 'syncNow': if (sync) { sync.stopped = false; sync.run(); } break;
     case 'removeToken': removeToken(); break;
-    case 'chip': selectCat(id); inp.focus(); break;
+    case 'chip': selectCat(id); inp.focus(); if (e.detail) tapOrDouble('ch:' + id, null, () => renameBox(liveCat(id))); break;
     case 'pick': pickSuggestion(liveCat(id)); break;
     case 'addFocus': $('[data-a=draft]', app)?.focus(); break;
     case 'hit': {

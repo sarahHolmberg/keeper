@@ -15,11 +15,15 @@ Example: Social (takes 3) is above Cooking (takes 2), so the main note shows
   Tap a different chip to switch, or type `#coo` and press Tab or Enter to pick Cooking without leaving the keyboard.
   On a computer, press `n` or `/` from anywhere to start typing.
 - **Tick a task** to move it to "Completed items". Untick it to put it back in its place.
+  **Clear all** (next to "Completed items") deletes every completed task there: on the main note that's all
+  categories, in a category note just that one. "Undo" appears for 8 seconds.
 - **×** deletes a task. "Undo" appears for 5 seconds.
 - **Tap a category label** (e.g. "• Cooking") to open that category note, where you can edit text, add items
   with "+ List item" (Enter adds another), rename the note, or delete it (⋮ menu).
 - **☰ menu:** move categories up or down (higher = shown first), change how many tasks each one gives per round
   (− n +), add a new category, and **Export / Import JSON** as a backup.
+  **Double-tap a category name** to rename it in a small box (this also works on the chips in the add bar).
+  **Hold the copy button** next to a name for half a second and let go to copy the name (a short tap just shows a hint).
 - **🔍 search** finds tasks in every category, open or completed.
 
 - **Import list:** ☰ → **Import list**. Tap **Copy prompt for AI**, paste it into your AI with your own list,

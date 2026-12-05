@@ -120,7 +120,9 @@ function pickColor() {
 
 function newCat() {
   const cs = cats();
-  const c = { id: crypto.randomUUID(), name: 'New category', order: cs.length ? cs[cs.length - 1].order + 1 : 0, take: 2,
+  let name = 'New category', n = 1;
+  while (findCat(name)) name = `New category ${++n}`;
+  const c = { id: crypto.randomUUID(), name, order: cs.length ? cs[cs.length - 1].order + 1 : 0, take: 2,
     color: pickColor(), createdAt: now(), updatedAt: 0, deleted: false };
   putCat(c, true);
   focusAfter = 'title';
@@ -166,6 +168,28 @@ function clearDone(key) {
   }, 8000);
 }
 
+// Category names are unique (capital letters don't count). Renaming one to a name that already exists
+// joins its tasks into the existing category and removes the renamed one. Undo for 8 s.
+const findCat = (name, notId) => cats().find(c => c.id !== notId && c.name.toLowerCase() === name.trim().toLowerCase());
+function mergeInto(from, to, origName) {
+  const ts = allTasks().filter(t => t.categoryId === from.id && !t.deleted);
+  from.name = origName;
+  from.deleted = true;
+  stamp(from);
+  ts.forEach(t => { t.categoryId = to.id; stamp(t); });
+  bulkSave([from], ts);
+  if (sel === from.id) selectCat(to.id);
+  if (route.v === 'cat' && route.id === from.id) { history.replaceState(history.state, '', '#/c/' + to.id); route = parseRoute(); }
+  render();
+  toast(`Joined “${origName}” into “${to.name}”`, () => {
+    from.deleted = false;
+    stamp(from);
+    ts.forEach(t => { t.categoryId = from.id; stamp(t); });
+    bulkSave([from], ts);
+    render();
+  }, 8000);
+}
+
 // Double-tap a category name (menu list or add-bar chip) to rename it in a small dialog.
 let lastTap = { k: null, t: 0 }, tapT;
 function tapOrDouble(k, single, double, delaySingle) {
@@ -186,33 +210,14 @@ function renameBox(c) {
   i.select();
   d.addEventListener('close', () => {
     const v = i.value.trim().slice(0, 60);
-    if (d.returnValue === 'ok' && v && v !== c.name && !c.deleted) { c.name = v; putCat(c); toast(`Renamed to “${v}”`); }
+    if (d.returnValue !== 'ok' || !v || v === c.name || c.deleted) return;
+    const other = findCat(v, c.id);
+    if (other) mergeInto(c, other, c.name);
+    else { c.name = v; putCat(c); toast(`Renamed to “${v}”`); }
   }, { once: true });
 }
 
-// Hold the small copy button next to a category for about half a second, then let go: copies the name.
-// The copy happens on release (a user gesture), which the clipboard needs on iPhone.
-let hold = null, copiedAt = 0;
-document.addEventListener('pointerdown', e => {
-  const b = e.target.closest?.('[data-a=copy]');
-  if (!b) return;
-  const h = hold = { b, armed: false, x: e.clientX, y: e.clientY };
-  h.timer = setTimeout(() => { h.armed = true; b.classList.add('armed'); navigator.vibrate?.(12); }, 450);
-  b.classList.add('holding');
-});
-function endHold(ok) {
-  if (!hold) return;
-  const h = hold;
-  hold = null;
-  clearTimeout(h.timer);
-  h.b.classList.remove('holding', 'armed');
-  if (ok && h.armed) { copiedAt = now(); copyName(h.b); }
-}
-document.addEventListener('pointerup', () => endHold(true));
-document.addEventListener('pointercancel', () => endHold(false));
-document.addEventListener('pointermove', e => { if (hold && Math.hypot(e.clientX - hold.x, e.clientY - hold.y) > 12) endHold(false); });
-document.addEventListener('contextmenu', e => { if (e.target.closest?.('[data-a=copy]')) e.preventDefault(); });
-
+// Tap the small copy button next to a category to copy its name.
 function copyName(el) {
   const c = liveCat(el.closest('[data-id]')?.dataset.id);
   if (c) writeClip(c.name).then(ok => toast(ok ? `Copied “${c.name}”` : "Couldn't copy"));
@@ -382,12 +387,12 @@ function vMenu() {
   const counts = new Map();
   for (const t of allTasks()) if (!t.deleted && t.doneAt == null) counts.set(t.categoryId, (counts.get(t.categoryId) || 0) + 1);
   return `<section class="note"><header class="nh has-back"><button class="ib" data-a="back" aria-label="Back">${I.back}</button><h1>Categories</h1></header>`
-    + `<p class="hint">Higher in the list = shown first. The number is how many tasks to take from it each round. Double-tap a name to rename it; hold the copy button to copy it.</p>`
+    + `<p class="hint">Higher in the list = shown first. The number is how many tasks to take from it each round. Double-tap a name to rename it; tap the copy button to copy it.</p>`
     + `<ul class="list">` + cs.map((c, i) => `<li class="crow" data-id="${c.id}" style="--c:${color(c)}">`
       + `<span class="arrows"><button data-a="up" data-k="up:${c.id}" aria-label="Move ${esc(c.name)} up"${i ? '' : ' disabled'}>${I.up}</button>`
       + `<button data-a="down" data-k="dn:${c.id}" aria-label="Move ${esc(c.name)} down"${i < cs.length - 1 ? '' : ' disabled'}>${I.down}</button></span>`
       + `<button class="cname" data-a="open"><span class="dot"></span><span>${esc(c.name)}</span></button>`
-      + `<button class="cp" data-a="copy" aria-label="Copy the name ${esc(c.name)} (hold)" title="Hold to copy name">${I.copy}</button>`
+      + `<button class="cp" data-a="copy" aria-label="Copy the name ${esc(c.name)}" title="Copy name">${I.copy}</button>`
       + `<span class="count" title="Open tasks">${counts.get(c.id) || ''}</span>`
       + `<span class="step"><button data-a="dec" data-k="dec:${c.id}" aria-label="Take fewer from ${esc(c.name)}"${c.take > 1 ? '' : ' disabled'}>−</button>`
       + `<span class="n" aria-label="Takes ${c.take} per round">${c.take}</span>`
@@ -719,10 +724,7 @@ document.addEventListener('click', e => {
       if (!e.detail) go('#/c/' + id);
       else tapOrDouble('o:' + id, () => { if (route.v === 'menu') go('#/c/' + id); }, () => renameBox(liveCat(id)), true);
       break;
-    case 'copy':
-      if (!e.detail) copyName(el); // keyboard: copy right away
-      else if (now() - copiedAt > 800) toast('Hold to copy the name');
-      break;
+    case 'copy': copyName(el); break;
     case 'clearDone': clearDone(el.dataset.key); break;
     case 'newCat': newCat(); break;
     case 'importList': go('#/import'); break;
@@ -768,8 +770,8 @@ document.addEventListener('input', e => {
     autosize(el);
     draft[route.id] = el.value;
   } else if (a === 'rename') {
-    const c = liveCat(route.id);
-    if (c && el.value.trim()) { c.name = el.value.trim(); putCat(c, true); }
+    const c = liveCat(route.id), v = el.value.trim();
+    if (c && v && !findCat(v, c.id)) { c.name = v; putCat(c, true); } // a name that's taken is only joined when you finish
   } else if (a === 'imp') {
     importText = el.value;
     $('#isum').textContent = importSummary(parseList(importText));
@@ -808,6 +810,8 @@ document.addEventListener('keydown', e => {
   }
 });
 
+let renameFrom = null; // the category's name when you started editing the title
+document.addEventListener('focusin', e => { if (e.target.dataset?.a === 'rename') renameFrom = liveCat(route.id)?.name ?? null; });
 document.addEventListener('focusout', e => {
   if (rendering) return;
   const el = e.target, a = el.dataset?.a;
@@ -818,7 +822,14 @@ document.addEventListener('focusout', e => {
     if (!v) { t.deleted = true; putTask(t, true); renderSoon(); } // empty rows are discarded
     else if (v !== t.text) { t.text = v; putTask(t, true); }
   } else if (a === 'draft') commitDraft(false);
-  else if (a === 'rename') { const c = liveCat(route.id); if (c && el.value.trim() !== c.name) el.value = c.name; }
+  else if (a === 'rename') {
+    const c = liveCat(route.id), v = el.value.trim();
+    if (!c) return;
+    const other = v && findCat(v, c.id);
+    if (other) mergeInto(c, other, renameFrom ?? c.name);
+    else if (v !== c.name) el.value = c.name;
+    renameFrom = null;
+  }
   else if (el === inp) hideSuggest();
 });
 

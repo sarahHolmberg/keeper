@@ -23,7 +23,7 @@ Example: Social (takes 3) is above Cooking (takes 2), so the main note shows
 - **☰ menu:** move categories up or down (higher = shown first), change how many tasks each one gives per round
   (− n +), add a new category, and **Export / Import JSON** as a backup.
   **Double-tap a category name** to rename it in a small box (this also works on the chips in the add bar).
-  **Hold the copy button** next to a name for half a second and let go to copy the name (a short tap just shows a hint).
+  **Tap the copy button** next to a name to copy the name. Renaming a category to a name that already exists joins its tasks into that category (Undo for 8 seconds).
 - **🔍 search** finds tasks in every category, open or completed.
 
 - **Import list:** ☰ → **Import list**. Tap **Copy prompt for AI**, paste it into your AI with your own list,

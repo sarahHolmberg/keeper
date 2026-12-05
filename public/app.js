@@ -449,11 +449,15 @@ $('#add').addEventListener('submit', e => {
   createTask(c.id, text);
   ls.set('lastCat', c.id);
   inp.value = '';
+  syncSend();
   hideSuggest();
   toast(`Added to ${c.name}`);
 });
-// Tapping a chip or suggestion must not take focus away from the input (that would close the phone keyboard).
-for (const el of [chipsEl, suggEl]) el.addEventListener('mousedown', e => e.preventDefault());
+// Tapping a chip, suggestion or the send button must not take focus away from the input (that would close the phone keyboard).
+const sendBtn = $('#send');
+for (const el of [chipsEl, suggEl, sendBtn]) el.addEventListener('mousedown', e => e.preventDefault());
+// The send button lights up when there is something to send.
+const syncSend = () => sendBtn.classList.toggle('ready', inp.value.trim() !== '');
 
 // ---------- toast & confirm ----------
 const toastEl = $('#toast');
@@ -568,7 +572,7 @@ document.addEventListener('input', e => {
   } else if (a === 'q') {
     searchQ = el.value;
     $('#body').innerHTML = searchBody();
-  } else if (el === inp) updateSuggest();
+  } else if (el === inp) { updateSuggest(); syncSend(); }
 });
 
 document.addEventListener('keydown', e => {

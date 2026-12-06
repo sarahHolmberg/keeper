@@ -305,7 +305,7 @@ function focusEnd(el) { if (!el) return; el.focus(); const n = el.value.length; 
 
 function autosize(el) { el.style.height = 'auto'; el.style.height = el.scrollHeight + 'px'; }
 function autosizeAll() {
-  const els = $$('textarea.txt', app);
+  const els = $$('textarea.txt, textarea.rulebox', app);
   els.forEach(el => { el.style.height = 'auto'; });
   const hs = els.map(el => el.scrollHeight);
   els.forEach((el, i) => { el.style.height = hs[i] + 'px'; });
@@ -375,11 +375,20 @@ function vCat(c) {
     + `<input class="title-in" data-a="rename" data-k="title" value="${esc(c.name)}" aria-label="Category name" maxlength="60" enterkeyhint="done" autocomplete="off">`
     + `<div class="icons"><button class="ib" data-a="more" aria-label="More options" aria-haspopup="menu">${I.more}</button>`
     + `<div class="menu" id="moreMenu" role="menu" hidden><button class="danger" role="menuitem" data-a="delCat">Delete category</button></div></div></header>`
+    + vRules(c)
     + `<ul class="list">${open.map(t => row(t, { edit: true })).join('')}`
     + `<li class="row"><button class="plus" data-a="addFocus" tabindex="-1" aria-hidden="true">${I.plus}</button>`
     + `<textarea class="txt" rows="1" data-a="draft" data-k="add:${c.id}" placeholder="List item" aria-label="New list item" enterkeyhint="enter">${esc(draft[c.id] || '')}</textarea></li></ul>`
     + completed(doneSort(ts), 'cat', {})
     + `</section>`;
+}
+
+// "Rules of thumb": your own guidelines for this category, shown above its checklist. Hide/show is remembered per category.
+function vRules(c) {
+  const open = ls.get('ro:' + c.id, !!c.rules);
+  return `<div class="rules${open ? ' open' : ''}"><button class="ctoggle" data-a="toggleRules" data-k="ro:${c.id}" aria-expanded="${open}">${I.down}<span>Rules of thumb</span></button>`
+    + (open ? `<textarea class="rulebox" data-a="rules" data-k="rules:${c.id}" placeholder="What you follow when you set tasks here, e.g. “One call to a friend every week”" aria-label="Rules of thumb">${esc(c.rules || '')}</textarea>` : '')
+    + `</div>`;
 }
 
 function vMenu() {
@@ -715,6 +724,7 @@ document.addEventListener('click', e => {
     case 'closeSearch': searchQ = null; render(); break;
     case 'menu': go('#/menu'); break;
     case 'back': back(); break;
+    case 'toggleRules': { const c = liveCat(route.id); if (c) { const k = 'ro:' + c.id; ls.set(k, !ls.get(k, !!c.rules)); render(); } break; }
     case 'toggleDone': { const k = 'cc:' + el.dataset.key; ls.set(k, !ls.get(k, false)); render(); break; }
     case 'up': move(id, -1); break;
     case 'down': move(id, 1); break;
@@ -772,6 +782,10 @@ document.addEventListener('input', e => {
   } else if (a === 'rename') {
     const c = liveCat(route.id), v = el.value.trim();
     if (c && v && !findCat(v, c.id)) { c.name = v; putCat(c, true); } // a name that's taken is only joined when you finish
+  } else if (a === 'rules') {
+    autosize(el);
+    const c = liveCat(route.id);
+    if (c) { c.rules = el.value.slice(0, 20000); putCat(c, true); }
   } else if (a === 'imp') {
     importText = el.value;
     $('#isum').textContent = importSummary(parseList(importText));

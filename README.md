@@ -26,6 +26,8 @@ Example: Social (takes 3) is above Cooking (takes 2), so the main note shows
   **Tap the copy button** next to a name to copy the name. Renaming a category to a name that already exists joins its tasks into that category (Undo for 8 seconds).
 - **🔍 search** finds tasks in every category, open or completed.
 
+- **Rules of thumb:** in every category note, tap **Rules of thumb** to show or hide your own guidelines for that
+  category above its checklist. Type in the box; it saves and syncs like everything else.
 - **Import list:** ☰ → **Import list**. Tap **Copy prompt for AI**, paste it into your AI with your own list,
   then paste the AI's answer into the box and tap **Add tasks** (Ctrl/Cmd+Enter on a computer). Format: a line
   `# Category`, then one task per line. Categories that don't exist yet are created. Undo is offered for 8 seconds.

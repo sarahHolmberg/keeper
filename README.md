@@ -26,6 +26,10 @@ Example: Social (takes 3) is above Cooking (takes 2), so the main note shows
   and **Export / Import JSON** as a backup.
 - **🔍 search** finds tasks in every category, open or completed.
 
+- **List types:** in a category note, ⋮ → *This list is a…*: **Main note** (default, feeds the main note),
+  **Standalone list** (a normal checklist that never appears on the main note), or **Flashcard list** (reminders and
+  motivational messages, no checkboxes, not on the main note). Each time you open Keeper, or come back after a minute
+  away, one flashcard fills the screen for 3 seconds (tap to close sooner).
 - **Rules of thumb:** in every category note, tap **Rules of thumb** to show or hide your own guidelines for that
   category above its checklist. Type in the box; it saves and syncs like everything else.
 - **Import list:** ☰ → **Import list**. Tap **Copy prompt for AI**, paste it into your AI with your own list,

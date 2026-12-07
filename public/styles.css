@@ -61,6 +61,26 @@ textarea.txt::placeholder{color:var(--dim)}
 .rulebox{display:block;width:calc(100% - 40px);margin:0 20px;min-height:72px;max-height:40vh;padding:10px 12px;background:var(--bg);border:1px solid var(--line);border-radius:10px;resize:none;overflow:auto;font-size:15px;line-height:1.5;white-space:pre-wrap}
 .rulebox:focus{border-color:var(--acc)}
 .rulebox::placeholder{color:var(--dim)}
+.fdot{flex:none;width:44px;height:44px;display:grid;place-items:center;color:var(--acc);opacity:.7}
+.fdot svg{width:16px;height:16px}
+.tag{flex:none;margin-left:2px;padding:1px 7px;border:1px solid var(--line);border-radius:10px;font-size:11px;font-style:normal;color:var(--dim)}
+.modenote{margin:10px 20px 0;color:var(--dim);font-size:13px}
+.mlabel{margin:6px 12px 2px;font-size:12px;color:var(--dim)}
+.menu button svg,.menu .ck{width:18px;height:18px;margin-right:10px;vertical-align:-4px;display:inline-block;color:var(--acc)}
+.msep{height:1px;background:var(--line);margin:4px 0}
+.flash{position:fixed;inset:0;z-index:10;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:18px;cursor:pointer;
+  padding:calc(env(safe-area-inset-top) + 32px) calc(env(safe-area-inset-right) + 32px) calc(env(safe-area-inset-bottom) + 32px) calc(env(safe-area-inset-left) + 32px);
+  background:rgba(12,12,12,.97);text-align:center;animation:fin .25s ease-out}
+@keyframes fin{from{opacity:0}to{opacity:1}}
+.flash p{margin:0}
+.fcat{display:flex;align-items:center;gap:8px;color:var(--dim);font-size:14px}
+.ftext{max-width:620px;font-size:clamp(26px,6.5vw,40px);line-height:1.25;font-weight:500;text-wrap:balance;overflow-wrap:anywhere}
+.fcount{position:relative;width:48px;height:48px;display:grid;place-items:center;color:var(--dim);font-size:16px;font-variant-numeric:tabular-nums}
+.fcount svg{position:absolute;inset:0;width:48px;height:48px;transform:rotate(-90deg)}
+.fcount circle{fill:none;stroke:var(--acc);stroke-width:2.5;stroke-dasharray:107;stroke-dashoffset:0}
+.flash.go .fcount circle{animation:ring 3s linear forwards}
+@keyframes ring{to{stroke-dashoffset:107}}
+@media (prefers-reduced-motion:reduce){.flash{animation:none}.flash.go .fcount circle{animation:none}}
 .empty{margin:0;padding:22px 20px;color:var(--dim)}
 .hl{animation:hl 2.4s ease-out}
 @keyframes hl{0%,50%{background:rgba(138,180,248,.2)}100%{background:transparent}}

@@ -32,6 +32,8 @@ const I = {
   share: sv('<path d="M12 3v12M8 7l4-4 4 4"/><path d="M6 11H5v10h14V11h-1"/>'),
   install: sv('<rect x="6" y="2" width="12" height="20" rx="2.5"/><path d="M12 7v7m-3-3 3 3 3-3"/>'),
   grip: sv('<circle cx="9" cy="6" r="1"/><circle cx="15" cy="6" r="1"/><circle cx="9" cy="12" r="1"/><circle cx="15" cy="12" r="1"/><circle cx="9" cy="18" r="1"/><circle cx="15" cy="18" r="1"/>'),
+  check: sv('<path d="m5 12 5 5 9-10"/>'),
+  spark: sv('<path d="M12 3v4M12 17v4M3 12h4M17 12h4M6 6l2.5 2.5M15.5 15.5 18 18M6 18l2.5-2.5M15.5 8.5 18 6"/>'),
   copy: sv('<rect x="9" y="9" width="11" height="11" rx="2"/><path d="M5 15V6a2 2 0 0 1 2-2h8"/>'),
 };
 
@@ -58,6 +60,10 @@ const liveCat = id => { const c = S.cats.get(id); return c && !c.deleted ? c : n
 const tasksOf = id => allTasks().filter(t => !t.deleted && t.categoryId === id);
 const doneSort = ts => ts.filter(t => t.doneAt != null).sort((a, b) => b.doneAt - a.doneAt);
 const color = c => COLORS[(c.color ?? 0) % COLORS.length];
+// List type: 'main' (default, feeds the main note), 'solo' (standalone checklist), 'flash' (flashcard messages).
+const modeOf = c => (c && (c.mode === 'solo' || c.mode === 'flash') ? c.mode : 'main');
+const onMain = c => modeOf(c) === 'main';
+const MODES = { main: 'Main note', solo: 'Standalone list', flash: 'Flashcard list' };
 const plural = (n, w) => `${n} ${w}${n === 1 ? '' : 's'}`;
 
 const okCat = c => c && typeof c.id === 'string' && typeof c.name === 'string' && Number.isFinite(c.order) && Number.isFinite(c.take);
@@ -425,13 +431,14 @@ function autosizeAll() {
 
 const catLabel = c => `<button class="lbl" data-a="cat" data-cat="${c.id}" style="--c:${color(c)}"><span class="dot"></span><span>${esc(c.name)}</span></button>`;
 
-function row(t, { label, edit }) {
+function row(t, { label, edit, flash }) {
   const c = S.cats.get(t.categoryId);
   const text = edit && !t.doneAt
     ? `<textarea class="txt" rows="1" data-a="edit" data-k="txt:${t.id}" aria-label="Task" enterkeyhint="next">${esc(t.text)}</textarea>`
     : `<p class="txt">${esc(t.text)}</p>`;
   return `<li class="row${t.doneAt ? ' done' : ''}" data-id="${t.id}">`
-    + `<input type="checkbox" class="cb" data-a="tick" data-k="chk:${t.id}"${t.doneAt ? ' checked' : ''} aria-label="${t.doneAt ? 'Mark not done' : 'Mark done'}: ${esc(t.text)}">`
+    + (flash ? `<span class="fdot" aria-hidden="true">${I.spark}</span>`
+      : `<input type="checkbox" class="cb" data-a="tick" data-k="chk:${t.id}"${t.doneAt ? ' checked' : ''} aria-label="${t.doneAt ? 'Mark not done' : 'Mark done'}: ${esc(t.text)}">`)
     + text + (label && c ? catLabel(c) : '')
     + `<button class="x" data-a="del" aria-label="Delete task">${I.x}</button></li>`;
 }
@@ -457,8 +464,8 @@ function vMain() {
 
 function mainBody() {
   const ts = allTasks();
-  const list = fill(cats(), ts);
-  const done = doneSort(ts.filter(t => !t.deleted && liveCat(t.categoryId)));
+  const list = fill(cats().filter(onMain), ts);
+  const done = doneSort(ts.filter(t => !t.deleted && onMain(liveCat(t.categoryId))));
   return (list.length
     ? `<ul class="list">${list.map(t => row(t, { label: true })).join('')}</ul>`
     : `<p class="empty">Nothing here. Add a task below.</p>`)
@@ -486,12 +493,15 @@ function vCat(c) {
     + `<button class="ib" data-a="back" aria-label="Back">${I.back}</button>`
     + `<input class="title-in" data-a="rename" data-k="title" value="${esc(c.name)}" aria-label="Category name" maxlength="60" enterkeyhint="done" autocomplete="off">`
     + `<div class="icons"><button class="ib" data-a="more" aria-label="More options" aria-haspopup="menu">${I.more}</button>`
-    + `<div class="menu" id="moreMenu" role="menu" hidden><button class="danger" role="menuitem" data-a="delCat">Delete category</button></div></div></header>`
+    + `<div class="menu" id="moreMenu" role="menu" hidden><p class="mlabel">This list is a…</p>`
+    + Object.entries(MODES).map(([m, label]) => `<button role="menuitemradio" aria-checked="${modeOf(c) === m}" data-a="mode" data-mode="${m}">${modeOf(c) === m ? I.check : '<span class="ck"></span>'}${label}</button>`).join('')
+    + `<div class="msep"></div><button class="danger" role="menuitem" data-a="delCat">Delete category</button></div></div></header>`
+    + (modeOf(c) !== 'main' ? `<p class="modenote">${modeOf(c) === 'flash' ? 'Flashcard list: one of these flashes on screen each time you open Keeper. Not shown on the main note.' : 'Standalone list: not shown on the main note.'}</p>` : '')
     + vRules(c)
-    + `<ul class="list">${open.map(t => row(t, { edit: true })).join('')}`
+    + `<ul class="list">${open.map(t => row(t, { edit: true, flash: modeOf(c) === 'flash' })).join('')}`
     + `<li class="row"><button class="plus" data-a="addFocus" tabindex="-1" aria-hidden="true">${I.plus}</button>`
     + `<textarea class="txt" rows="1" data-a="draft" data-k="add:${c.id}" placeholder="List item" aria-label="New list item" enterkeyhint="enter">${esc(draft[c.id] || '')}</textarea></li></ul>`
-    + completed(doneSort(ts), 'cat', {})
+    + (modeOf(c) === 'flash' ? '' : completed(doneSort(ts), 'cat', {}))
     + `</section>`;
 }
 
@@ -511,7 +521,7 @@ function vMenu() {
     + `<p class="hint">Higher in the list = shown first. The number is how many tasks to take from it each round. Hold and drag a category to move it; drop it on another one to combine them. Double-tap a name to rename it.</p>`
     + `<ul class="list">` + cs.map((c, i) => `<li class="crow" data-id="${c.id}" style="--c:${color(c)}">`
       + `<span class="grip" aria-hidden="true">${I.grip}</span>`
-      + `<button class="cname" data-a="open"><span class="dot"></span><span>${esc(c.name)}</span></button>`
+      + `<button class="cname" data-a="open"><span class="dot"></span><span>${esc(c.name)}</span>${onMain(c) ? '' : `<em class="tag">${modeOf(c) === 'flash' ? 'flashcards' : 'standalone'}</em>`}</button>`
       + `<button class="cp" data-a="copy" aria-label="Copy the name ${esc(c.name)}" title="Copy name">${I.copy}</button>`
       + `<span class="count" title="Open tasks">${counts.get(c.id) || ''}</span>`
       + `<span class="step"><button data-a="dec" data-k="dec:${c.id}" aria-label="Take fewer from ${esc(c.name)}"${c.take > 1 ? '' : ' disabled'}>−</button>`
@@ -627,6 +637,35 @@ async function copyPrompt() {
   try { await navigator.clipboard.writeText(aiPrompt()); toast('Prompt copied. Paste it into your AI with your list.'); }
   catch { importText = aiPrompt(); render(); toast("Couldn't copy, so the prompt is in the box: select it and copy"); }
 }
+
+// ---------- flashcard on open ----------
+// Each time Keeper is opened (or you come back after a minute away), one message from a flashcard list
+// fills the screen for 3 seconds. Tap to close it sooner. Picks at random, never the same one twice in a row.
+const flashEl = $('#flash');
+let flashT = 0, hiddenAt = 0;
+function showFlash() {
+  const pool = allTasks().filter(t => !t.deleted && t.doneAt == null && modeOf(liveCat(t.categoryId)) === 'flash');
+  if (!pool.length) return;
+  const last = ls.get('lastFlash', null);
+  const pick = pool.length > 1 ? pool.filter(t => t.id !== last) : pool;
+  const t = pick[Math.floor(Math.random() * pick.length)];
+  ls.set('lastFlash', t.id);
+  const c = liveCat(t.categoryId);
+  flashEl.innerHTML = `<p class="fcat" style="--c:${color(c)}"><span class="dot"></span>${esc(c.name)}</p><p class="ftext">${esc(t.text)}</p><div class="fcount"><svg viewBox="0 0 40 40" aria-hidden="true"><circle cx="20" cy="20" r="17"/></svg><span>3</span></div>`;
+  flashEl.hidden = false;
+  flashEl.classList.remove('go');
+  void flashEl.offsetWidth; // restart the countdown ring animation
+  flashEl.classList.add('go');
+  let n = 3;
+  clearInterval(flashT);
+  flashT = setInterval(() => { n--; if (n > 0) flashEl.querySelector('.fcount span').textContent = n; else hideFlash(); }, 1000);
+}
+function hideFlash() { clearInterval(flashT); flashEl.hidden = true; }
+flashEl.addEventListener('click', hideFlash);
+document.addEventListener('visibilitychange', () => {
+  if (document.visibilityState === 'hidden') hiddenAt = now();
+  else if (loaded && hiddenAt && now() - hiddenAt > 60000) showFlash();
+});
 
 // ---------- install to home screen ----------
 const UA = navigator.userAgent;
@@ -850,6 +889,12 @@ document.addEventListener('click', e => {
     case 'copyPrompt': copyPrompt(); break;
     case 'doImport': doImport(); break;
     case 'more': $('#moreMenu').toggleAttribute('hidden'); break;
+    case 'mode': {
+      const cc = liveCat(route.id), m = el.dataset.mode;
+      $('#moreMenu').setAttribute('hidden', '');
+      if (cc && modeOf(cc) !== m) { cc.mode = m; putCat(cc); toast(m === 'main' ? 'Shown on the main note again' : `Now a ${MODES[m].toLowerCase()}`); }
+      break;
+    }
     case 'delCat': $('#moreMenu').setAttribute('hidden', ''); deleteCat(liveCat(route.id)); break;
     case 'export': exportJSON(); break;
     case 'install': install(); break;
@@ -907,6 +952,7 @@ document.addEventListener('input', e => {
 document.addEventListener('keydown', e => {
   const el = e.target, a = el.dataset?.a;
   if (e.isComposing) return;
+  if (!flashEl.hidden && e.key === 'Escape') return hideFlash();
   if (el === inp) return addKeys(e);
   if (a === 'imp' && e.key === 'Enter' && (e.metaKey || e.ctrlKey)) { e.preventDefault(); doImport(); return; }
   if (a === 'draft' && e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); commitDraft(true); return; }
@@ -1014,6 +1060,7 @@ store.load().catch(e => { warn(e); return { categories: [], tasks: [] }; }).then
   loaded = true;
   chipsKey = '';
   render();
+  showFlash();
   if (syncOn()) startSync();
 });
 

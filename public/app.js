@@ -146,6 +146,18 @@ function reorderTo(id, idx) {
   render();
 }
 
+// Move a task to position `idx` among the other open tasks of its category. Only that one task is saved.
+function reorderTask(id, idx) {
+  const t = S.tasks.get(id);
+  if (!t) return render();
+  const rest = tasksOf(t.categoryId).filter(x => x.doneAt == null && x !== t).sort(compareTasks);
+  const prev = rest[idx - 1], next = rest[idx], k = x => x.pos ?? x.createdAt;
+  const was = tasksOf(t.categoryId).filter(x => x.doneAt == null).sort(compareTasks).indexOf(t);
+  if (was === idx || (!prev && !next)) return render();
+  t.pos = !prev ? k(next) - 1000 : !next ? k(prev) + 1000 : (k(prev) + k(next)) / 2;
+  putTask(t);
+}
+
 // Drop one category onto another: all tasks end up in one category named after the dragged one.
 // It keeps the drop target's place and take count; Rules of thumb are combined. Undo for 8 s.
 function combineCats(from, to) {
@@ -271,15 +283,25 @@ async function writeClip(s) {
   return ok;
 }
 
-// ---------- drag to reorder / combine categories (menu) ----------
-// Touch: hold ~0.35 s, then drag. Mouse: just drag. Drop between rows = new priority;
-// drop on the middle of a row = combine. The page doesn't scroll while dragging.
+// ---------- drag to reorder ----------
+// Categories (menu): touch = hold ~0.35 s then drag, mouse = drag. Drop between rows = new priority,
+// drop on the middle of a row = combine. Tasks (category note): drag the ⋮⋮ grip; drop = new place.
+// The page doesn't scroll while dragging.
 let drag = null, dragEndedAt = 0;
 document.addEventListener('pointerdown', e => {
-  if (route.v !== 'menu' || e.button > 0 || drag) return;
+  if (e.button > 0 || drag) return;
+  const base = { x: e.clientX, y: e.clientY, cy: e.clientY, sy: scrollY, mouse: e.pointerType === 'mouse', on: false };
+  if (route.v === 'cat') {
+    const g = e.target.closest('.tgrip');
+    if (!g) return;
+    const row = g.closest('li[data-id]');
+    drag = { ...base, task: true, row, id: row.dataset.id };
+    return startDrag(drag);
+  }
+  if (route.v !== 'menu') return;
   const row = e.target.closest('.crow');
   if (!row || e.target.closest('.cp, .step')) return;
-  const d = drag = { row, id: row.dataset.id, x: e.clientX, y: e.clientY, cy: e.clientY, sy: scrollY, mouse: e.pointerType === 'mouse', on: false };
+  const d = drag = { ...base, row, id: row.dataset.id };
   if (!d.mouse) d.timer = setTimeout(() => startDrag(d), 350);
 });
 function startDrag(d) {
@@ -289,7 +311,7 @@ function startDrag(d) {
   getSelection()?.removeAllRanges();
   d.list = d.row.parentElement;
   const lt = d.list.getBoundingClientRect().top + scrollY;
-  d.rows = $$('.crow', d.list).filter(r => r !== d.row).map(r => { const b = r.getBoundingClientRect(); return { r, id: r.dataset.id, top: b.top + scrollY - lt, h: b.height }; });
+  d.rows = $$(d.task ? 'li[data-id]' : '.crow', d.list).filter(r => r !== d.row).map(r => { const b = r.getBoundingClientRect(); return { r, id: r.dataset.id, top: b.top + scrollY - lt, h: b.height }; });
   d.lt = lt;
   d.row.classList.add('dragging');
   d.line = document.createElement('div');
@@ -310,8 +332,8 @@ function place(d) {
   let merge = null, idx = d.rows.length;
   for (let i = 0; i < d.rows.length; i++) {
     const { top, h } = d.rows[i];
-    if (y < top + h * 0.25) { idx = i; break; }
-    if (y < top + h * 0.75) { merge = d.rows[i]; break; }
+    if (y < top + h * (d.task ? 0.5 : 0.25)) { idx = i; break; } // tasks only move, they don't combine
+    if (!d.task && y < top + h * 0.75) { merge = d.rows[i]; break; }
   }
   d.merge = merge;
   d.idx = idx;
@@ -346,7 +368,8 @@ function endDrag(ok) {
   d.row.style.transform = '';
   for (const r of d.rows) r.r.classList.remove('merge-target');
   if (!ok) return render();
-  if (d.merge) combineCats(liveCat(d.id), liveCat(d.merge.id));
+  if (d.task) reorderTask(d.id, d.idx);
+  else if (d.merge) combineCats(liveCat(d.id), liveCat(d.merge.id));
   else reorderTo(d.id, d.idx);
 }
 document.addEventListener('pointerup', () => endDrag(true));
@@ -440,6 +463,7 @@ function row(t, { label, edit, flash }) {
     + (flash ? `<span class="fdot" aria-hidden="true">${I.spark}</span>`
       : `<input type="checkbox" class="cb" data-a="tick" data-k="chk:${t.id}"${t.doneAt ? ' checked' : ''} aria-label="${t.doneAt ? 'Mark not done' : 'Mark done'}: ${esc(t.text)}">`)
     + text + (label && c ? catLabel(c) : '')
+    + (edit && !t.doneAt ? `<span class="tgrip" aria-hidden="true">${I.grip}</span>` : '')
     + `<button class="x" data-a="del" aria-label="Delete task">${I.x}</button></li>`;
 }
 
@@ -530,8 +554,9 @@ function vMenu() {
     + `<li><button class="newcat" data-a="newCat"><span class="plus">${I.plus}</span>New category</button></li>`
     + `<li><button class="newcat" data-a="importList"><span class="plus">${I.paste}</span>Import list</button></li></ul>`
     + `<div class="sep"></div>` + vInstall() + vSync()
-    + `<h2 class="sh">Backup</h2><div class="tools"><button class="btn" data-a="export">Export JSON</button>`
-    + `<label class="btn">Import JSON<input type="file" accept="application/json,.json" data-a="import" hidden></label></div>`
+    + `<h2 class="sh">App</h2><div class="tools"><button class="btn" data-a="export">Export JSON</button>`
+    + `<label class="btn">Import JSON<input type="file" accept="application/json,.json" data-a="import" hidden></label>`
+    + `<button class="btn" data-a="updateApp">Update app</button></div>`
     + `</section>`;
 }
 
@@ -815,8 +840,8 @@ const syncSend = () => sendBtn.classList.toggle('ready', inp.value.trim() !== ''
 // ---------- toast & confirm ----------
 const toastEl = $('#toast');
 let toastT;
-function toast(msg, undo, ms) {
-  toastEl.innerHTML = `<span>${esc(msg)}</span>` + (undo ? '<button type="button">Undo</button>' : '');
+function toast(msg, undo, ms, label = 'Undo') {
+  toastEl.innerHTML = `<span>${esc(msg)}</span>` + (undo ? `<button type="button">${label}</button>` : '');
   toastEl.classList.add('show');
   if (undo) toastEl.querySelector('button').onclick = () => { hideToast(); undo(); };
   clearTimeout(toastT);
@@ -897,6 +922,7 @@ document.addEventListener('click', e => {
     }
     case 'delCat': $('#moreMenu').setAttribute('hidden', ''); deleteCat(liveCat(route.id)); break;
     case 'export': exportJSON(); break;
+    case 'updateApp': updateApp(); break;
     case 'install': install(); break;
     case 'syncNow': if (sync) { sync.stopped = false; sync.run(); } break;
     case 'removeToken': removeToken(); break;
@@ -1064,4 +1090,33 @@ store.load().catch(e => { warn(e); return { categories: [], tasks: [] }; }).then
   if (syncOn()) startSync();
 });
 
-if ('serviceWorker' in navigator) addEventListener('load', () => navigator.serviceWorker.register('sw.js').catch(warn));
+// ---------- updates ----------
+// Keeper checks for a new version when opened and when you come back after 30 minutes away (one small request).
+// A new version reloads by itself unless you're typing; then a toast offers the reload.
+// "Update app" (☰ → App) clears only the saved app files and reloads. Notes are kept (they live in IndexedDB).
+const SW = navigator.serviceWorker;
+let swReg = null;
+if (SW) {
+  const hadController = !!SW.controller;
+  addEventListener('load', () => SW.register('sw.js').then(r => { swReg = r; }).catch(warn));
+  SW.addEventListener('controllerchange', () => {
+    if (!hadController) return; // first install, nothing to update
+    const busy = document.activeElement?.matches?.('input, textarea') || drag || $('dialog[open]');
+    if (!busy) location.reload();
+    else toast('Keeper was updated', () => location.reload(), 10000, 'Reload');
+  });
+  let away = 0;
+  document.addEventListener('visibilitychange', () => {
+    if (document.visibilityState === 'hidden') away = now();
+    else if (swReg && away && now() - away > 30 * 60000) swReg.update().catch(() => {});
+  });
+}
+async function updateApp() {
+  if (!navigator.onLine) return toast("You're offline. Try again when you're connected.");
+  toast('Updating…');
+  try {
+    await swReg?.update();
+    for (const k of await caches.keys()) await caches.delete(k);
+  } catch (e) { warn(e); }
+  location.reload();
+}

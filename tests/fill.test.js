@@ -64,3 +64,10 @@ test('take below 1 is treated as 1, and the input is not modified', () => {
   assert.deepEqual(texts(fill(cats, ts)), ['A1', 'B1', 'A2', 'B2']);
   assert.equal(JSON.stringify([cats, ts]), copy);
 });
+
+test('a dragged task (pos) keeps its place, others stay oldest first', () => {
+  const ts = many('a', 'A', 4); // createdAt 1..4 relative order
+  ts[3].pos = ts[0].createdAt - 1000; // A4 dragged to the top
+  ts[1].pos = (ts[2].createdAt + ts[3].createdAt) / 2; // A2 dragged between A3 and A4's old spot
+  assert.deepEqual(texts(fill([cat('a', 0, 4)], ts)), ['A4', 'A1', 'A3', 'A2']);
+});

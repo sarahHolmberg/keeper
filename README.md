@@ -18,7 +18,8 @@ Example: Social (takes 3) is above Cooking (takes 2), so the main note shows
   **Clear all** (next to "Completed items") deletes every completed task there: on the main note that's all
   categories, in a category note just that one. "Undo" appears for 8 seconds.
 - **×** deletes a task. "Undo" appears for 5 seconds.
-- **Tap a category label** (e.g. "• Cooking") to open that category note, where you can edit text, add items
+- **Tap a category label** (e.g. "• Cooking") to open that category note, where you can drag a task by its ⋮⋮ grip
+  to change its order (the main note follows it), edit text, add items
   with "+ List item" (Enter adds another), rename the note, or delete it (⋮ menu).
 - **☰ menu:** hold a category for a moment and drag it up or down to change its priority (higher = shown first).
   Drop it onto another category to combine them: all tasks end up together under the name of the one you dragged
@@ -90,8 +91,9 @@ npm test
 pretend server (stored in this browser), which adds 150–400 ms of delay and fails about 5% of requests.
 Changes show up in the other tab when you switch to it. The ☰ menu shows sync status.
 
-**Releasing a change:** bump `VERSION` in `sw.js`, or installed copies keep the old files. The new version
-loads on the next open after that.
+**Releasing a change:** bump `VERSION` in `sw.js`. Installed copies check for a new version when opened (and after
+30 minutes away) and reload by themselves unless you're typing. ☰ → **Update app** forces it: it clears only the saved
+app files and reloads; notes are kept.
 
 Notes on choices the spec left open:
 

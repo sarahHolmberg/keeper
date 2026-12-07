@@ -3,8 +3,10 @@
 
 const byId = (a, b) => (a.id < b.id ? -1 : a.id > b.id ? 1 : 0);
 
-// Oldest first; ties on createdAt are broken by id so the order is stable everywhere.
-export const compareTasks = (a, b) => a.createdAt - b.createdAt || byId(a, b);
+// Your own order first (pos, set when you drag a task), otherwise oldest first.
+// Ties are broken by createdAt, then id, so the order is stable everywhere.
+const key = t => t.pos ?? t.createdAt;
+export const compareTasks = (a, b) => key(a) - key(b) || a.createdAt - b.createdAt || byId(a, b);
 
 export function fill(categories, tasks) {
   const cats = categories.filter(c => !c.deleted).sort((a, b) => a.order - b.order || byId(a, b));

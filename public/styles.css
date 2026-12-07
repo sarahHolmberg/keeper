@@ -35,6 +35,11 @@ textarea.txt::placeholder{color:var(--dim)}
 .done .txt{color:var(--dim);text-decoration:line-through}
 .x{flex:none;width:44px;height:44px;display:grid;place-items:center;color:var(--dim);opacity:0;border-radius:50%}
 .x svg{width:18px;height:18px}
+.tgrip{flex:none;width:32px;height:44px;display:grid;place-items:center;color:var(--dim);opacity:0;cursor:grab;touch-action:none}
+.tgrip svg{width:16px;height:16px;stroke-width:2.4}
+.row:hover .tgrip,.row:focus-within .tgrip{opacity:.7}
+@media (hover:none){.tgrip{opacity:.4}}
+.row.dragging{position:relative;z-index:3;background:#2c2c2c;box-shadow:0 10px 28px rgba(0,0,0,.55)}
 .row:hover .x,.row:focus-within .x,.x:focus-visible{opacity:1}
 @media (hover:none){.x{opacity:.45}}
 .lbl{flex:none;display:flex;align-items:center;gap:6px;max-width:38%;height:44px;padding:0 6px;font-size:13px;color:var(--dim)}

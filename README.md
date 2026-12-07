@@ -20,10 +20,10 @@ Example: Social (takes 3) is above Cooking (takes 2), so the main note shows
 - **×** deletes a task. "Undo" appears for 5 seconds.
 - **Tap a category label** (e.g. "• Cooking") to open that category note, where you can edit text, add items
   with "+ List item" (Enter adds another), rename the note, or delete it (⋮ menu).
-- **☰ menu:** move categories up or down (higher = shown first), change how many tasks each one gives per round
-  (− n +), add a new category, and **Export / Import JSON** as a backup.
-  **Double-tap a category name** to rename it in a small box (this also works on the chips in the add bar).
-  **Tap the copy button** next to a name to copy the name. Renaming a category to a name that already exists joins its tasks into that category (Undo for 8 seconds).
+- **☰ menu:** hold a category for a moment and drag it up or down to change its priority (higher = shown first).
+  Drop it onto another category to combine them: all tasks end up together under the name of the one you dragged
+  (Undo for 8 seconds). The − n + sets how many tasks each one gives per round. Also: add a new category, import a list,
+  and **Export / Import JSON** as a backup.
 - **🔍 search** finds tasks in every category, open or completed.
 
 - **Rules of thumb:** in every category note, tap **Rules of thumb** to show or hide your own guidelines for that

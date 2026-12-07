@@ -71,8 +71,13 @@ textarea.txt::placeholder{color:var(--dim)}
 mark{background:rgba(138,180,248,.3);color:inherit;border-radius:2px}
 
 .crow{display:flex;align-items:center;gap:4px;min-height:56px;padding:0 10px 0 4px}
-.arrows{display:flex;flex:none}
-.arrows button{width:40px;height:44px;display:grid;place-items:center;color:var(--dim)}
+.grip{flex:none;width:32px;height:44px;display:grid;place-items:center;color:var(--dim);opacity:.6}
+.grip svg{width:18px;height:18px;stroke-width:2.4}
+.crow{position:relative;cursor:grab;-webkit-user-select:none;user-select:none;-webkit-touch-callout:none;border-radius:10px}
+.crow.dragging{z-index:3;background:#2c2c2c;box-shadow:0 10px 28px rgba(0,0,0,.55);cursor:grabbing}
+.crow.merge-target{background:rgba(138,180,248,.14);box-shadow:inset 0 0 0 2px var(--acc)}
+.list{position:relative}
+.dropline{position:absolute;z-index:4;left:14px;right:14px;height:3px;margin-top:-1.5px;background:var(--acc);border-radius:2px;pointer-events:none}
 .cname{flex:1;min-width:0;display:flex;align-items:center;gap:10px;min-height:44px;text-align:left}
 .count{flex:none;min-width:22px;color:var(--dim);font-size:13px;text-align:right;margin-right:6px}
 .step{flex:none;display:flex;align-items:center;border:1px solid var(--line);border-radius:22px}

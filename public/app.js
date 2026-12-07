@@ -31,6 +31,7 @@ const I = {
   paste: sv('<rect x="5" y="4" width="14" height="17" rx="2"/><path d="M9 4V3h6v1M9 10h6M9 14h6"/>'),
   share: sv('<path d="M12 3v12M8 7l4-4 4 4"/><path d="M6 11H5v10h14V11h-1"/>'),
   install: sv('<rect x="6" y="2" width="12" height="20" rx="2.5"/><path d="M12 7v7m-3-3 3 3 3-3"/>'),
+  grip: sv('<circle cx="9" cy="6" r="1"/><circle cx="15" cy="6" r="1"/><circle cx="9" cy="12" r="1"/><circle cx="15" cy="12" r="1"/><circle cx="9" cy="18" r="1"/><circle cx="15" cy="18" r="1"/>'),
   copy: sv('<rect x="9" y="9" width="11" height="11" rx="2"/><path d="M5 15V6a2 2 0 0 1 2-2h8"/>'),
 };
 
@@ -129,12 +130,38 @@ function newCat() {
   go('#/c/' + c.id);
 }
 
-function move(id, dir) {
-  const cs = cats(), i = cs.findIndex(c => c.id === id), j = i + dir;
-  if (i < 0 || j < 0 || j >= cs.length) return;
-  [cs[i], cs[j]] = [cs[j], cs[i]];
-  cs.forEach((c, k) => { if (c.order !== k) { c.order = k; putCat(c, true); } });
+// Put a category at position `idx` among the others (drag and drop in the menu).
+function reorderTo(id, idx) {
+  const cs = cats(), d = cs.find(c => c.id === id);
+  if (!d) return render();
+  const rest = cs.filter(c => c !== d);
+  rest.splice(idx, 0, d);
+  rest.forEach((c, k) => { if (c.order !== k) { c.order = k; putCat(c, true); } });
   render();
+}
+
+// Drop one category onto another: all tasks end up in one category named after the dragged one.
+// It keeps the drop target's place and take count; Rules of thumb are combined. Undo for 8 s.
+function combineCats(from, to) {
+  if (!from || !to || from === to) return render();
+  const ts = allTasks().filter(t => t.categoryId === from.id && !t.deleted);
+  const before = { name: to.name, rules: to.rules };
+  to.name = from.name;
+  const rules = [to.rules, from.rules].filter(r => r && r.trim()).join('\n\n');
+  if (rules) to.rules = rules;
+  from.deleted = true;
+  stamp(from); stamp(to);
+  ts.forEach(t => { t.categoryId = to.id; stamp(t); });
+  bulkSave([from, to], ts);
+  if (sel === from.id) selectCat(to.id);
+  render();
+  toast(`Combined into “${to.name}”`, () => {
+    to.name = before.name; to.rules = before.rules; from.deleted = false;
+    stamp(from); stamp(to);
+    ts.forEach(t => { t.categoryId = from.id; stamp(t); });
+    bulkSave([from, to], ts);
+    render();
+  }, 8000);
 }
 
 async function deleteCat(c) {
@@ -238,6 +265,91 @@ async function writeClip(s) {
   return ok;
 }
 
+// ---------- drag to reorder / combine categories (menu) ----------
+// Touch: hold ~0.35 s, then drag. Mouse: just drag. Drop between rows = new priority;
+// drop on the middle of a row = combine. The page doesn't scroll while dragging.
+let drag = null, dragEndedAt = 0;
+document.addEventListener('pointerdown', e => {
+  if (route.v !== 'menu' || e.button > 0 || drag) return;
+  const row = e.target.closest('.crow');
+  if (!row || e.target.closest('.cp, .step')) return;
+  const d = drag = { row, id: row.dataset.id, x: e.clientX, y: e.clientY, cy: e.clientY, sy: scrollY, mouse: e.pointerType === 'mouse', on: false };
+  if (!d.mouse) d.timer = setTimeout(() => startDrag(d), 350);
+});
+function startDrag(d) {
+  if (drag !== d) return;
+  d.on = true;
+  navigator.vibrate?.(10);
+  getSelection()?.removeAllRanges();
+  d.list = d.row.parentElement;
+  const lt = d.list.getBoundingClientRect().top + scrollY;
+  d.rows = $$('.crow', d.list).filter(r => r !== d.row).map(r => { const b = r.getBoundingClientRect(); return { r, id: r.dataset.id, top: b.top + scrollY - lt, h: b.height }; });
+  d.lt = lt;
+  d.row.classList.add('dragging');
+  d.line = document.createElement('div');
+  d.line.className = 'dropline';
+  d.list.append(d.line);
+  const tick = () => {
+    if (drag !== d) return;
+    const v = d.cy < 80 ? -8 : d.cy > innerHeight - 80 ? 8 : 0;
+    if (v) { scrollBy(0, v); place(d); }
+    requestAnimationFrame(tick);
+  };
+  requestAnimationFrame(tick);
+  place(d);
+}
+function place(d) {
+  const y = d.cy + scrollY - d.lt; // finger position inside the list
+  d.row.style.transform = `translateY(${d.cy + scrollY - (d.y + d.sy)}px)`;
+  let merge = null, idx = d.rows.length;
+  for (let i = 0; i < d.rows.length; i++) {
+    const { top, h } = d.rows[i];
+    if (y < top + h * 0.25) { idx = i; break; }
+    if (y < top + h * 0.75) { merge = d.rows[i]; break; }
+  }
+  d.merge = merge;
+  d.idx = idx;
+  for (const r of d.rows) r.r.classList.toggle('merge-target', r === merge);
+  d.line.hidden = !!merge;
+  if (!merge) {
+    const last = d.rows[d.rows.length - 1];
+    d.line.style.top = (idx < d.rows.length ? d.rows[idx].top : last ? last.top + last.h : 0) + 'px';
+  }
+}
+document.addEventListener('pointermove', e => {
+  const d = drag;
+  if (!d) return;
+  if (!d.on) {
+    const dist = Math.hypot(e.clientX - d.x, e.clientY - d.y);
+    if (d.mouse && dist > 6) startDrag(d);
+    else if (!d.mouse && dist > 10) { clearTimeout(d.timer); drag = null; } // it's a scroll, not a drag
+    if (!d.on) return;
+  }
+  d.cy = e.clientY;
+  place(d);
+});
+function endDrag(ok) {
+  const d = drag;
+  if (!d) return;
+  drag = null;
+  clearTimeout(d.timer);
+  if (!d.on) return;
+  dragEndedAt = now();
+  d.list.removeChild(d.line);
+  d.row.classList.remove('dragging');
+  d.row.style.transform = '';
+  for (const r of d.rows) r.r.classList.remove('merge-target');
+  if (!ok) return render();
+  if (d.merge) combineCats(liveCat(d.id), liveCat(d.merge.id));
+  else reorderTo(d.id, d.idx);
+}
+document.addEventListener('pointerup', () => endDrag(true));
+document.addEventListener('pointercancel', () => endDrag(false));
+document.addEventListener('touchmove', e => { if (drag?.on) e.preventDefault(); }, { passive: false });
+document.addEventListener('contextmenu', e => { if (e.target.closest?.('.crow')) e.preventDefault(); });
+// The tap that ends a drag must not also open the category.
+document.addEventListener('click', e => { if (now() - dragEndedAt < 100) { e.stopPropagation(); e.preventDefault(); } }, true);
+
 // ---------- routing ----------
 function parseRoute() {
   const h = location.hash.slice(1) || '/';
@@ -262,7 +374,7 @@ addEventListener('pointercancel', lift, true);
 function renderSoon() { clearTimeout(rt); rt = setTimeout(render, 0); }
 
 function render() {
-  if (pdown && now() - pdown < 1500) { pending = true; return; }
+  if (drag || (pdown && now() - pdown < 1500)) { pending = true; return; }
   pending = false;
   const fresh = route !== shownRoute;
   const f = fresh ? null : saveFocus();
@@ -396,10 +508,9 @@ function vMenu() {
   const counts = new Map();
   for (const t of allTasks()) if (!t.deleted && t.doneAt == null) counts.set(t.categoryId, (counts.get(t.categoryId) || 0) + 1);
   return `<section class="note"><header class="nh has-back"><button class="ib" data-a="back" aria-label="Back">${I.back}</button><h1>Categories</h1></header>`
-    + `<p class="hint">Higher in the list = shown first. The number is how many tasks to take from it each round. Double-tap a name to rename it; tap the copy button to copy it.</p>`
+    + `<p class="hint">Higher in the list = shown first. The number is how many tasks to take from it each round. Hold and drag a category to move it; drop it on another one to combine them. Double-tap a name to rename it.</p>`
     + `<ul class="list">` + cs.map((c, i) => `<li class="crow" data-id="${c.id}" style="--c:${color(c)}">`
-      + `<span class="arrows"><button data-a="up" data-k="up:${c.id}" aria-label="Move ${esc(c.name)} up"${i ? '' : ' disabled'}>${I.up}</button>`
-      + `<button data-a="down" data-k="dn:${c.id}" aria-label="Move ${esc(c.name)} down"${i < cs.length - 1 ? '' : ' disabled'}>${I.down}</button></span>`
+      + `<span class="grip" aria-hidden="true">${I.grip}</span>`
       + `<button class="cname" data-a="open"><span class="dot"></span><span>${esc(c.name)}</span></button>`
       + `<button class="cp" data-a="copy" aria-label="Copy the name ${esc(c.name)}" title="Copy name">${I.copy}</button>`
       + `<span class="count" title="Open tasks">${counts.get(c.id) || ''}</span>`
@@ -726,8 +837,6 @@ document.addEventListener('click', e => {
     case 'back': back(); break;
     case 'toggleRules': { const c = liveCat(route.id); if (c) { const k = 'ro:' + c.id; ls.set(k, !ls.get(k, !!c.rules)); render(); } break; }
     case 'toggleDone': { const k = 'cc:' + el.dataset.key; ls.set(k, !ls.get(k, false)); render(); break; }
-    case 'up': move(id, -1); break;
-    case 'down': move(id, 1); break;
     case 'inc': case 'dec': if (c) { c.take = Math.max(1, (c.take | 0) + (el.dataset.a === 'inc' ? 1 : -1)); putCat(c); } break;
     case 'open':
       // One tap opens the note (after a short wait, to tell it apart from a double-tap, which renames).

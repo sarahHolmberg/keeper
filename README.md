@@ -25,6 +25,8 @@ Example: Social (takes 3) is above Cooking (takes 2), so the main note shows
   Drop it onto another category to combine them: all tasks end up together under the name of the one you dragged
   (Undo for 8 seconds). The − n + sets how many tasks each one gives per round. Also: add a new category, import a list,
   and **Export / Import JSON** as a backup.
+- **Swipe a category left** in the ☰ menu to delete it, like on an iPhone: a short swipe shows a red Delete button,
+  a long swipe deletes it straight away. No confirmation; Undo is offered for 8 seconds.
 - **🔍 search** finds tasks in every category, open or completed.
 
 - **List types:** in a category note, ⋮ → *This list is a…*: **Main note** (default, feeds the main note),

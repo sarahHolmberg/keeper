@@ -182,19 +182,21 @@ function combineCats(from, to) {
   }, 8000);
 }
 
-async function deleteCat(c) {
+async function deleteCat(c, fast) {
   if (!c) return;
   const ts = tasksOf(c.id);
-  if (ts.length && !(await confirmBox(`Delete “${c.name}” and its ${plural(ts.length, 'task')}?`))) return;
+  if (!fast && ts.length && !(await confirmBox(`Delete “${c.name}” and its ${plural(ts.length, 'task')}?`))) return;
   c.deleted = true;
-  putCat(c, true);
-  ts.forEach(t => { t.deleted = true; putTask(t, true); });
-  back();
+  stamp(c);
+  ts.forEach(t => { t.deleted = true; stamp(t); });
+  bulkSave([c], ts);
+  if (fast) render(); else back();
   toast(`Deleted “${c.name}”`, () => {
-    c.deleted = false; putCat(c, true);
-    ts.forEach(t => { t.deleted = false; putTask(t, true); });
+    c.deleted = false; stamp(c);
+    ts.forEach(t => { t.deleted = false; stamp(t); });
+    bulkSave([c], ts);
     render();
-  });
+  }, 8000);
 }
 
 function selectCat(id) { sel = id; ls.set('lastCat', id); renderChips(); }
@@ -300,9 +302,12 @@ document.addEventListener('pointerdown', e => {
   }
   if (route.v !== 'menu') return;
   const row = e.target.closest('.crow');
-  if (!row || e.target.closest('.cp, .step')) return;
-  const d = drag = { ...base, row, id: row.dataset.id };
-  if (!d.mouse) d.timer = setTimeout(() => startDrag(d), 350);
+  if (openSwipe && openSwipe !== row) closeSwipe(); // touching anywhere else closes an open Delete
+  if (!row || e.target.closest('.swdel')) return;
+  // On the copy button or − n + only a sideways swipe counts (so taps there still work).
+  const noDrag = !!e.target.closest('.cp, .step');
+  const d = drag = { ...base, row, id: row.dataset.id, ox: openSwipe === row ? -SWIPE_W : 0, noDrag };
+  if (!d.mouse && !noDrag) d.timer = setTimeout(() => startDrag(d), 350);
 });
 function startDrag(d) {
   if (drag !== d) return;
@@ -347,8 +352,19 @@ function place(d) {
 document.addEventListener('pointermove', e => {
   const d = drag;
   if (!d) return;
+  if (d.swipe) return swipeMove(d, e.clientX - d.x);
   if (!d.on) {
-    const dist = Math.hypot(e.clientX - d.x, e.clientY - d.y);
+    const dx = e.clientX - d.x, dist = Math.hypot(dx, e.clientY - d.y);
+    // Mostly sideways = swipe to delete (categories only).
+    if (!d.task && Math.abs(dx) > 10 && Math.abs(dx) > Math.abs(e.clientY - d.y) * 1.2) {
+      clearTimeout(d.timer);
+      d.swipe = true;
+      d.cin = $('.cin', d.row);
+      d.cin.style.transition = 'none';
+      d.row.classList.add('sw');
+      return swipeMove(d, dx);
+    }
+    if (d.noDrag) { if (dist > 10) drag = null; return; }
     if (d.mouse && dist > 6) startDrag(d);
     else if (!d.mouse && dist > 10) { clearTimeout(d.timer); drag = null; } // it's a scroll, not a drag
     if (!d.on) return;
@@ -356,11 +372,47 @@ document.addEventListener('pointermove', e => {
   d.cy = e.clientY;
   place(d);
 });
+// ---------- swipe a category left to delete (like iPhone) ----------
+// Swipe a little: a red Delete button shows; tap it. Swipe most of the way: deleted at once. Undo for 8 s.
+const SWIPE_W = 88;
+let openSwipe = null;
+function swipeMove(d, dx) {
+  d.tx = Math.min(0, d.ox + dx);
+  d.cin.style.transform = `translateX(${d.tx}px)`;
+}
+function swipeEnd(d, ok) {
+  dragEndedAt = now();
+  const w = d.row.offsetWidth;
+  d.cin.style.transition = '';
+  if (ok && d.tx < -w * 0.55) {
+    d.cin.style.transform = `translateX(${-w}px)`;
+    openSwipe = null;
+    setTimeout(() => deleteCat(liveCat(d.id), true), 160);
+  } else if (ok && d.tx < -SWIPE_W / 2) {
+    d.cin.style.transform = `translateX(${-SWIPE_W}px)`;
+    openSwipe = d.row;
+  } else {
+    d.cin.style.transform = '';
+    if (openSwipe === d.row) openSwipe = null;
+    hideRed(d.row);
+  }
+}
+// Hide the red button once the row has slid back, so no red shows at the rounded corners.
+function hideRed(row) { setTimeout(() => { if (openSwipe !== row) row.classList.remove('sw'); }, 220); }
+function closeSwipe() {
+  const c = openSwipe && $('.cin', openSwipe);
+  if (c) c.style.transform = '';
+  const r = openSwipe;
+  openSwipe = null;
+  if (r) hideRed(r);
+}
+
 function endDrag(ok) {
   const d = drag;
   if (!d) return;
   drag = null;
   clearTimeout(d.timer);
+  if (d.swipe) return swipeEnd(d, ok);
   if (!d.on) return;
   dragEndedAt = now();
   d.list.removeChild(d.line);
@@ -414,6 +466,7 @@ function render() {
     else if (loaded) return toMain();
   } else html = route.v === 'menu' ? vMenu() : route.v === 'import' ? vImport() : vMain();
   rendering = true;
+  openSwipe = null;
   app.innerHTML = html;
   rendering = false;
   document.body.dataset.view = route.v;
@@ -544,13 +597,14 @@ function vMenu() {
   return `<section class="note"><header class="nh has-back"><button class="ib" data-a="back" aria-label="Back">${I.back}</button><h1>Categories</h1></header>`
     + `<p class="hint">Higher in the list = shown first. The number is how many tasks to take from it each round. Hold and drag a category to move it; drop it on another one to combine them. Double-tap a name to rename it.</p>`
     + `<ul class="list">` + cs.map((c, i) => `<li class="crow" data-id="${c.id}" style="--c:${color(c)}">`
+      + `<button class="swdel" data-a="swdel" tabindex="-1">Delete</button><div class="cin">`
       + `<span class="grip" aria-hidden="true">${I.grip}</span>`
       + `<button class="cname" data-a="open"><span class="dot"></span><span>${esc(c.name)}</span>${onMain(c) ? '' : `<em class="tag">${modeOf(c) === 'flash' ? 'flashcards' : 'standalone'}</em>`}</button>`
       + `<button class="cp" data-a="copy" aria-label="Copy the name ${esc(c.name)}" title="Copy name">${I.copy}</button>`
       + `<span class="count" title="Open tasks">${counts.get(c.id) || ''}</span>`
       + `<span class="step"><button data-a="dec" data-k="dec:${c.id}" aria-label="Take fewer from ${esc(c.name)}"${c.take > 1 ? '' : ' disabled'}>−</button>`
       + `<span class="n" aria-label="Takes ${c.take} per round">${c.take}</span>`
-      + `<button data-a="inc" data-k="inc:${c.id}" aria-label="Take more from ${esc(c.name)}">+</button></span></li>`).join('')
+      + `<button data-a="inc" data-k="inc:${c.id}" aria-label="Take more from ${esc(c.name)}">+</button></span></div></li>`).join('')
     + `<li><button class="newcat" data-a="newCat"><span class="plus">${I.plus}</span>New category</button></li>`
     + `<li><button class="newcat" data-a="importList"><span class="plus">${I.paste}</span>Import list</button></li></ul>`
     + `<div class="sep"></div>` + vInstall() + vSync()
@@ -922,6 +976,7 @@ document.addEventListener('click', e => {
     }
     case 'delCat': $('#moreMenu').setAttribute('hidden', ''); deleteCat(liveCat(route.id)); break;
     case 'export': exportJSON(); break;
+    case 'swdel': openSwipe = null; deleteCat(liveCat(id), true); break;
     case 'updateApp': updateApp(); break;
     case 'install': install(); break;
     case 'syncNow': if (sync) { sync.stopped = false; sync.run(); } break;

@@ -146,16 +146,35 @@ function reorderTo(id, idx) {
   render();
 }
 
-// Move a task to position `idx` among the other open tasks of its category. Only that one task is saved.
-function reorderTask(id, idx) {
+// Move a task so it sits just before the task `nextId` (or at the end). Only the moved task is saved.
+// In a standalone list, dragging a TITLE moves it together with the tasks under it.
+function reorderTask(id, nextId) {
   const t = S.tasks.get(id);
   if (!t) return render();
-  const rest = tasksOf(t.categoryId).filter(x => x.doneAt == null && x !== t).sort(compareTasks);
-  const prev = rest[idx - 1], next = rest[idx], k = x => x.pos ?? x.createdAt;
-  const was = tasksOf(t.categoryId).filter(x => x.doneAt == null).sort(compareTasks).indexOf(t);
-  if (was === idx || (!prev && !next)) return render();
-  t.pos = !prev ? k(next) - 1000 : !next ? k(prev) + 1000 : (k(prev) + k(next)) / 2;
-  putTask(t);
+  const all = tasksOf(t.categoryId).filter(x => x.doneAt == null).sort(compareTasks);
+  const block = groupOf(all, t);
+  if (block.some(x => x.id === nextId)) return render(); // dropped inside itself
+  const rest = all.filter(x => !block.includes(x));
+  const at = nextId ? rest.findIndex(x => x.id === nextId) : rest.length;
+  const prev = rest[(at < 0 ? rest.length : at) - 1], next = at < 0 ? null : rest[at], k = x => x.pos ?? x.createdAt;
+  if (all[all.indexOf(block[0]) - 1] === prev && all[all.indexOf(block[block.length - 1]) + 1] === next) return render(); // same place
+  const lo = prev ? k(prev) : next ? k(next) - 1000 : 0, hi = next ? k(next) : lo + 1000 * (block.length + 1);
+  block.forEach((x, i) => { x.pos = lo + (hi - lo) * (i + 1) / (block.length + 1); stamp(x); });
+  bulkSave([], block);
+  render();
+}
+
+// ---------- titles in standalone lists ----------
+// A task written in ALL CAPS is a title. Tap it to fold away (or show) the tasks under it, up to the next title.
+// Folded/unfolded is remembered on this device only (no syncing needed).
+const isTitle = t => { const s = t.text; return (s.match(/\p{L}/gu) || []).length >= 2 && s === s.toUpperCase() && s !== s.toLowerCase(); };
+const titled = t => modeOf(liveCat(t.categoryId)) === 'solo' && isTitle(t);
+function groupOf(list, t) {
+  if (!titled(t)) return [t];
+  const i = list.indexOf(t);
+  let j = i + 1;
+  while (j < list.length && !isTitle(list[j])) j++;
+  return list.slice(i, j);
 }
 
 // Drop one category onto another: all tasks end up in one category named after the dragged one.
@@ -420,7 +439,7 @@ function endDrag(ok) {
   d.row.style.transform = '';
   for (const r of d.rows) r.r.classList.remove('merge-target');
   if (!ok) return render();
-  if (d.task) reorderTask(d.id, d.idx);
+  if (d.task) reorderTask(d.id, d.rows[d.idx]?.id);
   else if (d.merge) combineCats(liveCat(d.id), liveCat(d.merge.id));
   else reorderTo(d.id, d.idx);
 }
@@ -520,6 +539,30 @@ function row(t, { label, edit, flash }) {
     + `<button class="x" data-a="del" aria-label="Delete task">${I.x}</button></li>`;
 }
 
+function titleRow(t, folded, hidden) {
+  return `<li class="row trow" data-id="${t.id}">`
+    + `<button class="tfold" data-a="fold" data-k="fold:${t.id}" aria-expanded="${!folded}" aria-label="${folded ? 'Show' : 'Hide'} the tasks under ${esc(t.text)}">${I.down}</button>`
+    + `<textarea class="txt" rows="1" data-a="edit" data-k="txt:${t.id}" aria-label="Title" enterkeyhint="next">${esc(t.text)}</textarea>`
+    + (folded && hidden ? `<span class="tcount">${hidden}</span>` : '')
+    + `<span class="tgrip" aria-hidden="true">${I.grip}</span>`
+    + `<button class="x" data-a="del" aria-label="Delete title">${I.x}</button></li>`;
+}
+
+// The open tasks of a standalone list, with titles that fold.
+function soloRows(open) {
+  let out = '', folded = false;
+  for (let i = 0; i < open.length; i++) {
+    const t = open[i];
+    if (isTitle(t)) {
+      folded = ls.get('tf:' + t.id, false);
+      let n = 0;
+      while (i + 1 + n < open.length && !isTitle(open[i + 1 + n])) n++;
+      out += titleRow(t, folded, n);
+    } else if (!folded) out += row(t, { edit: true });
+  }
+  return out;
+}
+
 function completed(done, key, opts) {
   if (!done.length) return '';
   const open = ls.get('cc:' + key, false);
@@ -573,9 +616,9 @@ function vCat(c) {
     + `<div class="menu" id="moreMenu" role="menu" hidden><p class="mlabel">This list is a…</p>`
     + Object.entries(MODES).map(([m, label]) => `<button role="menuitemradio" aria-checked="${modeOf(c) === m}" data-a="mode" data-mode="${m}">${modeOf(c) === m ? I.check : '<span class="ck"></span>'}${label}</button>`).join('')
     + `<div class="msep"></div><button class="danger" role="menuitem" data-a="delCat">Delete category</button></div></div></header>`
-    + (modeOf(c) !== 'main' ? `<p class="modenote">${modeOf(c) === 'flash' ? 'Flashcard list: one of these flashes on screen each time you open Keeper. Not shown on the main note.' : 'Standalone list: not shown on the main note.'}</p>` : '')
+    + (modeOf(c) !== 'main' ? `<p class="modenote">${modeOf(c) === 'flash' ? 'Flashcard list: one of these flashes on screen each time you open Keeper. Not shown on the main note.' : 'Standalone list: not shown on the main note. Write a line in CAPITALS to make it a title you can fold.'}</p>` : '')
     + vRules(c)
-    + `<ul class="list">${open.map(t => row(t, { edit: true, flash: modeOf(c) === 'flash' })).join('')}`
+    + `<ul class="list">${modeOf(c) === 'solo' ? soloRows(open) : open.map(t => row(t, { edit: true, flash: modeOf(c) === 'flash' })).join('')}`
     + `<li class="row"><button class="plus" data-a="addFocus" tabindex="-1" aria-hidden="true">${I.plus}</button>`
     + `<textarea class="txt" rows="1" data-a="draft" data-k="add:${c.id}" placeholder="List item" aria-label="New list item" enterkeyhint="enter">${esc(draft[c.id] || '')}</textarea></li></ul>`
     + (modeOf(c) === 'flash' ? '' : completed(doneSort(ts), 'cat', {}))
@@ -954,6 +997,7 @@ document.addEventListener('click', e => {
     case 'menu': go('#/menu'); break;
     case 'back': back(); break;
     case 'toggleRules': { const c = liveCat(route.id); if (c) { const k = 'ro:' + c.id; ls.set(k, !ls.get(k, !!c.rules)); render(); } break; }
+    case 'fold': { const k = 'tf:' + id; ls.set(k, !ls.get(k, false)); render(); break; }
     case 'toggleDone': { const k = 'cc:' + el.dataset.key; ls.set(k, !ls.get(k, false)); render(); break; }
     case 'inc': case 'dec': if (c) { c.take = Math.max(1, (c.take | 0) + (el.dataset.a === 'inc' ? 1 : -1)); putCat(c); } break;
     case 'open':

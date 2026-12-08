@@ -27,6 +27,8 @@ Example: Social (takes 3) is above Cooking (takes 2), so the main note shows
   and **Export / Import JSON** as a backup.
 - **Swipe a category left** in the ☰ menu to delete it, like on an iPhone: a short swipe shows a red Delete button,
   a long swipe deletes it straight away. No confirmation; Undo is offered for 8 seconds.
+- **Titles in standalone lists:** write a line in ALL CAPITALS (e.g. "SHOPPING") and it becomes a title. Tap its arrow
+  to fold away or show the tasks under it (up to the next title). Dragging a title moves its tasks with it.
 - **🔍 search** finds tasks in every category, open or completed.
 
 - **List types:** in a category note, ⋮ → *This list is a…*: **Main note** (default, feeds the main note),

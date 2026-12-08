@@ -39,6 +39,11 @@ textarea.txt::placeholder{color:var(--dim)}
 .tgrip svg{width:16px;height:16px;stroke-width:2.4}
 .row:hover .tgrip,.row:focus-within .tgrip{opacity:.7}
 @media (hover:none){.tgrip{opacity:.4}}
+.trow .txt{font-weight:600;letter-spacing:.04em;font-size:14px}
+.tfold{flex:none;width:44px;height:44px;display:grid;place-items:center;color:var(--dim)}
+.tfold svg{width:18px;height:18px;transition:transform .15s}
+.tfold[aria-expanded=false] svg{transform:rotate(-90deg)}
+.tcount{flex:none;align-self:center;padding:0 6px;font-size:13px;color:var(--dim)}
 .row.dragging{position:relative;z-index:3;background:#2c2c2c;box-shadow:0 10px 28px rgba(0,0,0,.55)}
 .row:hover .x,.row:focus-within .x,.x:focus-visible{opacity:1}
 @media (hover:none){.x{opacity:.45}}

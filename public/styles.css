@@ -91,6 +91,15 @@ textarea.txt::placeholder{color:var(--dim)}
 .flash.go .fcount circle{animation:ring 3s linear forwards}
 @keyframes ring{to{stroke-dashoffset:107}}
 @media (prefers-reduced-motion:reduce){.flash{animation:none}.flash.go .fcount circle{animation:none}}
+/* Main note: the task to do now floats in the middle of the screen; the rest of the list scrolls behind it. */
+.now{position:sticky;top:30vh;z-index:2;margin:max(12px,calc(30vh - 96px)) 10px 14px;padding:2px 0 6px;background:#2b2b2b;border:1px solid #3a3a3a;border-radius:14px;box-shadow:0 10px 32px rgba(0,0,0,.65)}
+.nlabel{margin:0;padding:10px 20px 0;font-size:12px;font-weight:600;letter-spacing:.1em;text-transform:uppercase;color:var(--acc)}
+.now .row{align-items:center}
+.now .txt{font-size:21px;line-height:29px;font-weight:500}
+.now .x{opacity:.6}
+.rest{opacity:.7}
+.now~.rest,.now~.sep{position:relative;z-index:1}
+#body:has(.rest){padding-bottom:42vh}
 .empty{margin:0;padding:22px 20px;color:var(--dim)}
 .hl{animation:hl 2.4s ease-out}
 @keyframes hl{0%,50%{background:rgba(138,180,248,.2)}100%{background:transparent}}

@@ -586,8 +586,11 @@ function mainBody() {
   const ts = allTasks();
   const list = fill(cats().filter(onMain), ts);
   const done = doneSort(ts.filter(t => !t.deleted && onMain(liveCat(t.categoryId))));
-  return (list.length
-    ? `<ul class="list">${list.map(t => row(t, { label: true })).join('')}</ul>`
+  // The first task is the one to do now: shown bigger, and it stays in the middle of the screen while the rest scrolls past.
+  const [now, ...rest] = list;
+  return (now
+    ? `<div class="now"><p class="nlabel">Now</p><ul class="list">${row(now, { label: true })}</ul></div>`
+      + (rest.length ? `<ul class="list rest">${rest.map(t => row(t, { label: true })).join('')}</ul>` : '')
     : `<p class="empty">Nothing here. Add a task below.</p>`)
     + completed(done, 'main', { label: true });
 }

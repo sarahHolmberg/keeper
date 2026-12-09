@@ -18,6 +18,8 @@ Example: Social (takes 3) is above Cooking (takes 2), so the main note shows
   **Clear all** (next to "Completed items") deletes every completed task there: on the main note that's all
   categories, in a category note just that one. "Undo" appears for 8 seconds.
 - **×** deletes a task. "Undo" appears for 5 seconds.
+- **Now:** the top task of the main note is the one to do now. It's shown bigger and stays in the middle of the screen
+  while the rest of the list scrolls past behind it. Tick it and the next one takes its place.
 - **Tap a category label** (e.g. "• Cooking") to open that category note, where you can drag a task by its ⋮⋮ grip
   to change its order (the main note follows it), edit text, add items
   with "+ List item" (Enter adds another), rename the note, or delete it (⋮ menu).

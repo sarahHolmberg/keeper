@@ -20,6 +20,9 @@ Example: Social (takes 3) is above Cooking (takes 2), so the main note shows
 - **×** deletes a task. "Undo" appears for 5 seconds.
 - **Now:** the top task of the main note is the one to do now. It's shown bigger and stays in the middle of the screen
   while the rest of the list scrolls past behind it. Tick it and the next one takes its place.
+- **Lock screen** (☰ menu): switch it on and upload a picture. Each time you open Keeper (or come back after a minute
+  away) the picture shows on black, at its own size, and nothing else works until you tap the screen 5 times in a row.
+  The picture stays on that device only.
 - **Tap a category label** (e.g. "• Cooking") to open that category note, where you can drag a task by its ⋮⋮ grip
   to change its order (the main note follows it), edit text, add items
   with "+ List item" (Enter adds another), rename the note, or delete it (⋮ menu).

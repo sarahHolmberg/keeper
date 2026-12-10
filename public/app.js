@@ -653,7 +653,7 @@ function vMenu() {
       + `<button data-a="inc" data-k="inc:${c.id}" aria-label="Take more from ${esc(c.name)}">+</button></span></div></li>`).join('')
     + `<li><button class="newcat" data-a="newCat"><span class="plus">${I.plus}</span>New category</button></li>`
     + `<li><button class="newcat" data-a="importList"><span class="plus">${I.paste}</span>Import list</button></li></ul>`
-    + `<div class="sep"></div>` + vInstall() + vSync()
+    + `<div class="sep"></div>` + vInstall() + vLock() + vSync()
     + `<h2 class="sh">App</h2><div class="tools"><button class="btn" data-a="export">Export JSON</button>`
     + `<label class="btn">Import JSON<input type="file" accept="application/json,.json" data-a="import" hidden></label>`
     + `<button class="btn" data-a="updateApp">Update app</button></div>`
@@ -763,6 +763,64 @@ async function copyPrompt() {
   catch { importText = aiPrompt(); render(); toast("Couldn't copy, so the prompt is in the box: select it and copy"); }
 }
 
+// ---------- lock screen ----------
+// When it's on (☰ → Lock screen), your picture fills the screen on black each time Keeper opens
+// (or you come back after a minute away). Nothing else works until you tap the screen 5 times.
+// The switch and the picture stay on this device only: nothing is uploaded or synced.
+const lockEl = $('#lock'), lockImg = $('img', lockEl);
+let lockUrl = '', taps = 0, tapAt = 0;
+const lockOn = () => ls.get('lock', false);
+async function lockPicture() {
+  if (lockUrl) return lockUrl;
+  const b = await store.getMeta('lockPic').catch(() => null);
+  if (b) lockUrl = URL.createObjectURL(b);
+  return lockUrl;
+}
+function lock() {
+  if (!lockOn()) return false;
+  document.activeElement?.blur?.();
+  hideFlash();
+  taps = 0;
+  lockEl.hidden = false;
+  for (const el of [$('#app'), $('#add')]) el.inert = true;
+  lockPicture().then(u => { if (u) lockImg.src = u; else lockImg.removeAttribute('src'); });
+  return true;
+}
+function unlock() {
+  lockEl.hidden = true;
+  for (const el of [$('#app'), $('#add')]) el.inert = false;
+  showFlash();
+}
+lockEl.addEventListener('pointerdown', e => {
+  e.preventDefault();
+  const t = now();
+  taps = t - tapAt < 1500 ? taps + 1 : 1; // 5 taps in a row (a pause of 1.5 s starts the count again)
+  tapAt = t;
+  if (taps >= 5) unlock();
+});
+async function saveLockPic(input) {
+  const f = input.files && input.files[0];
+  input.value = '';
+  if (!f) return;
+  if (!/^image\//.test(f.type)) return toast('Please choose a picture');
+  try {
+    await store.setMeta('lockPic', new Blob([f], { type: f.type }));
+    if (lockUrl) URL.revokeObjectURL(lockUrl);
+    lockUrl = '';
+    await lockPicture();
+    toast('Lock screen picture saved');
+    render();
+  } catch (e) { warn(e); toast('That picture could not be saved'); }
+}
+function vLock() {
+  const on = lockOn();
+  return `<h2 class="sh">Lock screen</h2>`
+    + `<label class="lsw"><span>${on ? 'On' : 'Off'}</span><input type="checkbox" role="switch" data-a="lockOn"${on ? ' checked' : ''} aria-label="Lock screen"></label>`
+    + (on ? (lockUrl ? `<img class="lthumb" src="${lockUrl}" alt="Your lock screen picture">` : '')
+      + `<div class="tools"><label class="btn">${lockUrl ? 'Change lock screen picture' : 'Upload lock screen picture'}<input type="file" accept="image/*" data-a="lockPic" hidden></label></div>`
+      + `<p class="hint">Shows each time you open Keeper. Tap the screen 5 times to get in.</p>` : '');
+}
+
 // ---------- flashcard on open ----------
 // Each time Keeper is opened (or you come back after a minute away), one message from a flashcard list
 // fills the screen for 3 seconds. Tap to close it sooner. Picks at random, never the same one twice in a row.
@@ -789,7 +847,7 @@ function hideFlash() { clearInterval(flashT); flashEl.hidden = true; }
 flashEl.addEventListener('click', hideFlash);
 document.addEventListener('visibilitychange', () => {
   if (document.visibilityState === 'hidden') hiddenAt = now();
-  else if (loaded && hiddenAt && now() - hiddenAt > 60000) showFlash();
+  else if (loaded && hiddenAt && now() - hiddenAt > 60000 && lockEl.hidden) lock() || showFlash();
 });
 
 // ---------- install to home screen ----------
@@ -1048,6 +1106,8 @@ document.addEventListener('change', e => {
     const t = S.tasks.get(el.closest('[data-id]').dataset.id);
     if (t) { t.doneAt = el.checked ? now() : null; putTask(t); }
   } else if (el.dataset.a === 'import') importJSON(el);
+  else if (el.dataset.a === 'lockOn') { ls.set('lock', el.checked); if (el.checked) lockPicture().then(render); else render(); }
+  else if (el.dataset.a === 'lockPic') saveLockPic(el);
 });
 
 document.addEventListener('input', e => {
@@ -1178,6 +1238,7 @@ async function startSync() {
 }
 
 // ---------- boot ----------
+lock(); // before the first frame, so nothing shows behind it
 const snap = ls.get('snap', null);
 if (snap) merge(snap);
 render(); // first frame, from the local snapshot
@@ -1188,7 +1249,7 @@ store.load().catch(e => { warn(e); return { categories: [], tasks: [] }; }).then
   loaded = true;
   chipsKey = '';
   render();
-  showFlash();
+  if (lockEl.hidden) showFlash(); // when locked, the flashcard comes after you unlock
   if (syncOn()) startSync();
 });
 

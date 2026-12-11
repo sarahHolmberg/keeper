@@ -20,6 +20,7 @@ const COLORS = ['#8ab4f8', '#81c995', '#fdd663', '#f28b82', '#c58af9', '#78d9ec'
 const STARTERS = ['Work', 'Social', 'Errands', 'Home', 'Cooking'];
 const sv = d => `<svg viewBox="0 0 24 24" aria-hidden="true">${d}</svg>`;
 const I = {
+  flip: sv('<path d="M3 12a9 9 0 0 1 15.4-6.4L21 8M21 3v5h-5M21 12a9 9 0 0 1-15.4 6.4L3 16M3 21v-5h5"/>'),
   search: sv('<circle cx="11" cy="11" r="7"/><path d="m20 20-3.6-3.6"/>'),
   menu: sv('<path d="M4 7h16M4 12h16M4 17h16"/>'),
   x: sv('<path d="M6 6l12 12M18 6 6 18"/>'),
@@ -46,6 +47,7 @@ const pendingMarks = [];
 let token = ls.get('token', ''); // sync code, entered once per device in the menu
 const syncOn = () => MOCK || !!token;
 let showInstall = false, installPrompt = null;
+let flipped = false; // main note turned over to show all Rules of thumb (not remembered: Keeper always opens on your tasks)
 let route = parseRoute(), shownRoute = null, searchQ = null, highlight = null, focusAfter = null;
 let sel = ls.get('lastCat', null);
 
@@ -577,9 +579,18 @@ function vMain() {
     + (searching
       ? `<input id="q" class="title-in" type="search" data-a="q" data-k="q" placeholder="Search" aria-label="Search" value="${esc(searchQ)}" autocomplete="off" enterkeyhint="search">`
         + `<div class="icons"><button class="ib" data-a="closeSearch" aria-label="Close search">${I.x}</button></div>`
-      : `<h1>Keeper</h1><div class="icons"><button class="ib" data-a="search" data-k="search" aria-label="Search">${I.search}</button>`
+      : `<h1>${flipped ? 'Rules of thumb' : 'Keeper'}</h1><div class="icons"><button class="ib" data-a="search" data-k="search" aria-label="Search">${I.search}</button>`
+        + `<button class="ib${flipped ? ' on' : ''}" data-a="flip" data-k="flip" aria-pressed="${flipped}" aria-label="${flipped ? 'Show tasks' : 'Show all Rules of thumb'}">${I.flip}</button>`
         + `<button class="ib" data-a="menu" aria-label="Categories">${I.menu}</button></div>`)
-    + `</header><div id="body">${searching ? searchBody() : mainBody()}</div></section>`;
+    + `</header><div id="body">${searching ? searchBody() : flipped ? rulesBody() : mainBody()}</div></section>`;
+}
+
+// The back of the main note: every category's Rules of thumb in one place, in priority order, to read while adding tasks.
+function rulesBody() {
+  const cs = cats().filter(c => c.rules && c.rules.trim());
+  if (!cs.length) return `<p class="empty">No Rules of thumb yet. Open a category and write some under “Rules of thumb”.</p>`;
+  return cs.map(c => `<h2 class="gh rgh" style="--c:${color(c)}"><button class="lbl" data-a="cat" data-cat="${c.id}"><span class="dot"></span><span>${esc(c.name)}</span></button></h2>`
+    + `<div class="rtext">${esc(c.rules.trim())}</div>`).join('');
 }
 
 function mainBody() {
@@ -1054,6 +1065,13 @@ document.addEventListener('click', e => {
     case 'del': removeTask(id); break;
     case 'cat': go('#/c/' + el.dataset.cat); break;
     case 'search': searchQ = ''; render(); $('#q')?.focus(); break;
+    case 'flip': {
+      flipped = !flipped;
+      render();
+      const n = $('.note');
+      n?.classList.remove('flipin'); void n?.offsetWidth; n?.classList.add('flipin');
+      break;
+    }
     case 'closeSearch': searchQ = null; render(); break;
     case 'menu': go('#/menu'); break;
     case 'back': back(); break;

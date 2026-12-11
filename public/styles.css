@@ -114,6 +114,13 @@ textarea.txt::placeholder{color:var(--dim)}
 .hl{animation:hl 2.4s ease-out}
 @keyframes hl{0%,50%{background:rgba(138,180,248,.2)}100%{background:transparent}}
 
+/* Flip the main note over to read all Rules of thumb. */
+.note.flipin{animation:flipin .32s ease-out}
+@keyframes flipin{from{transform:perspective(1200px) rotateY(-90deg)}to{transform:none}}
+.ib.on{color:var(--acc)}
+.rgh{padding:16px 12px 0}
+.rgh .lbl{max-width:none;height:32px;font-size:14px;font-weight:600}
+.rtext{margin:2px 20px 6px 34px;padding-left:12px;border-left:2px solid var(--line);white-space:pre-wrap;overflow-wrap:anywhere;line-height:1.55;font-size:15px}
 .gh{display:flex;align-items:center;gap:8px;margin:0;padding:14px 20px 0;font-size:13px;font-weight:500;color:var(--dim)}
 .hit{flex:1;min-height:44px;padding:11px 12px;text-align:left;line-height:22px;overflow-wrap:anywhere}
 .done .hit{color:var(--dim);text-decoration:line-through}

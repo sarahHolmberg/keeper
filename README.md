@@ -23,6 +23,8 @@ Example: Social (takes 3) is above Cooking (takes 2), so the main note shows
 - **Lock screen** (☰ menu): switch it on and upload a picture. Each time you open Keeper (or come back after a minute
   away) the picture shows on black, at its own size, and nothing else works until you tap the screen 5 times in a row.
   The picture stays on that device only.
+- **Flip button** (next to 🔍): turns the main note over to show every category's Rules of thumb together, to read
+  while you add tasks. Tap a category name there to open it; tap the flip button again to see your tasks.
 - **Tap a category label** (e.g. "• Cooking") to open that category note, where you can drag a task by its ⋮⋮ grip
   to change its order (the main note follows it), edit text, add items
   with "+ List item" (Enter adds another), rename the note, or delete it (⋮ menu).

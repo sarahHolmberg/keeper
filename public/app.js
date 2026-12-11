@@ -834,7 +834,7 @@ function vLock() {
 
 // ---------- flashcard on open ----------
 // Each time Keeper is opened (or you come back after a minute away), one message from a flashcard list
-// fills the screen for 3 seconds. Tap to close it sooner. Picks at random, never the same one twice in a row.
+// fills the screen for 3 seconds and can't be closed early (taps are ignored). Picks at random, never the same one twice in a row.
 const flashEl = $('#flash');
 let flashT = 0, hiddenAt = 0;
 function showFlash() {
@@ -855,7 +855,6 @@ function showFlash() {
   flashT = setInterval(() => { n--; if (n > 0) flashEl.querySelector('.fcount span').textContent = n; else hideFlash(); }, 1000);
 }
 function hideFlash() { clearInterval(flashT); flashEl.hidden = true; }
-flashEl.addEventListener('click', hideFlash);
 document.addEventListener('visibilitychange', () => {
   if (document.visibilityState === 'hidden') hiddenAt = now();
   else if (loaded && hiddenAt && now() - hiddenAt > 60000 && lockEl.hidden) lock() || showFlash();

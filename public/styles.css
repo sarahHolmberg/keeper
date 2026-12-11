@@ -88,7 +88,7 @@ textarea.txt::placeholder{color:var(--dim)}
 .lsw input:checked{background:#34c759}
 .lsw input:checked::after{transform:translateX(20px)}
 .lthumb{display:block;max-width:120px;max-height:120px;margin:4px 20px 0;border-radius:8px;background:#000}
-.flash{position:fixed;inset:0;z-index:10;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:18px;cursor:pointer;
+.flash{position:fixed;inset:0;z-index:10;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:18px;
   padding:calc(env(safe-area-inset-top) + 32px) calc(env(safe-area-inset-right) + 32px) calc(env(safe-area-inset-bottom) + 32px) calc(env(safe-area-inset-left) + 32px);
   background:rgba(12,12,12,.97);text-align:center;animation:fin .25s ease-out}
 @keyframes fin{from{opacity:0}to{opacity:1}}

@@ -117,6 +117,9 @@ textarea.txt::placeholder{color:var(--dim)}
 .note.flipin{animation:flipin .32s ease-out}
 @keyframes flipin{from{transform:perspective(1200px) rotateY(-90deg)}to{transform:none}}
 .ib.on{color:var(--acc)}
+.cpl{flex:none;width:40px;height:44px;display:grid;place-items:center;color:var(--acc)}
+.cpl svg{width:18px;height:18px}
+.ulink{display:inline;padding:0;color:var(--acc);text-decoration:underline;text-underline-offset:3px;text-align:left;overflow-wrap:anywhere;font:inherit}
 .lrow .fdot{color:var(--dim)}
 .slink{flex:none;align-self:center;max-width:40%;height:32px;padding:0 10px;margin-left:4px;border:1px solid var(--line);border-radius:16px;font-size:13px;color:var(--acc);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .psw{min-height:40px;font-size:14px;color:var(--dim)}

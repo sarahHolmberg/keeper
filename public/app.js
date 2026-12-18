@@ -329,8 +329,24 @@ function parseLink(text) {
 function linkRow(t) {
   return `<li class="row lrow" data-id="${t.id}"><span class="fdot" aria-hidden="true">${I.link}</span>`
     + `<textarea class="txt" rows="1" data-a="edit" data-k="txt:${t.id}" aria-label="Link" enterkeyhint="next">${esc(t.text)}</textarea>`
-    + (t.code ? `<button class="slink" data-a="copyLink" aria-label="Copy short link">/s/${esc(t.code)}</button>` : '')
+    + cpBtn + (t.code ? `<button class="slink" data-a="copyLink" aria-label="Copy short link">/s/${esc(t.code)}</button>` : '')
     + `<span class="tgrip" aria-hidden="true">${I.grip}</span><button class="x" data-a="del" aria-label="Delete link">${I.x}</button></li>`;
+}
+// Links anywhere (tasks, link lists, Rules of thumb) get a one-tap copy.
+const URL_RE = /\b(?:https?:\/\/|www\.)[^\s<>"]+/gi;
+const urlsIn = s => (s.match(URL_RE) || []).map(u => u.replace(/[.,;:!?)\]}'"]+$/, ''));
+const hasUrl = s => urlsIn(s).length > 0;
+const cpBtn = `<button class="cpl" data-a="copyUrl" aria-label="Copy link" title="Copy link">${I.copy}</button>`;
+const copyText = s => writeClip(s).then(ok => toast(ok ? 'Link copied' : "Couldn't copy"));
+// Rules of thumb text with each link turned into a tap-to-copy button.
+function linkify(s) {
+  let out = '', i = 0;
+  for (const m of s.matchAll(URL_RE)) {
+    const u = m[0].replace(/[.,;:!?)\]}'"]+$/, '');
+    out += esc(s.slice(i, m.index)) + `<button class="ulink" data-a="copyText" data-t="${esc(u)}" title="Tap to copy">${esc(u)}</button>`;
+    i = m.index + u.length;
+  }
+  return out + esc(s.slice(i));
 }
 function copyLink(id) {
   const t = S.tasks.get(id);
@@ -611,7 +627,7 @@ function row(t, { label, edit, flash }) {
   return `<li class="row${t.doneAt ? ' done' : ''}" data-id="${t.id}">`
     + (flash ? `<span class="fdot" aria-hidden="true">${I.spark}</span>`
       : `<input type="checkbox" class="cb" data-a="tick" data-k="chk:${t.id}"${t.doneAt ? ' checked' : ''} aria-label="${t.doneAt ? 'Mark not done' : 'Mark done'}: ${esc(t.text)}">`)
-    + text + (label && c ? catLabel(c) : '')
+    + text + (hasUrl(t.text) ? cpBtn : '') + (label && c ? catLabel(c) : '')
     + (edit && !t.doneAt ? `<span class="tgrip" aria-hidden="true">${I.grip}</span>` : '')
     + `<button class="x" data-a="del" aria-label="Delete task">${I.x}</button></li>`;
 }
@@ -666,7 +682,7 @@ function rulesBody() {
   const cs = cats().filter(c => c.rules && c.rules.trim());
   if (!cs.length) return `<p class="empty">No Rules of thumb yet. Open a category and write some under “Rules of thumb”.</p>`;
   return cs.map(c => `<h2 class="gh rgh" style="--c:${color(c)}"><button class="lbl" data-a="cat" data-cat="${c.id}"><span class="dot"></span><span>${esc(c.name)}</span></button></h2>`
-    + `<div class="rtext">${esc(c.rules.trim())}</div>`).join('');
+    + `<div class="rtext">${linkify(c.rules.trim())}</div>`).join('');
 }
 
 function mainBody() {
@@ -1162,6 +1178,8 @@ document.addEventListener('click', e => {
     case 'play': playRules(); break;
     case 'chipNew': chipNew(); break;
     case 'copyLink': copyLink(id); break;
+    case 'copyUrl': { const t = S.tasks.get(id); if (t) copyText(urlsIn(t.text).join('\n') || t.text); break; }
+    case 'copyText': copyText(el.dataset.t); break;
     case 'flip': {
       flipped = !flipped;
       render();

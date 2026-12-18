@@ -4,6 +4,8 @@
 //                                 newest-updatedAt-wins rule; returns serverTime (and, when `since` is sent,
 //                                 the records changed after it, so the app doesn't need a second request)
 // Auth: header "Authorization: Bearer <KEEPER_TOKEN>". KEEPER_TOKEN is set in Netlify's environment variables.
+// Short links: a task with a `code` (from a Link list) is also saved as its own tiny blob `link/<code>`,
+// so /s/<code> (go.mjs) needs one small read. Written only when such a task changes.
 // Storage: the whole state is one JSON blob. Each record keeps `_s`, the server clock when it was saved,
 // so `since` never misses an edit made offline with an older updatedAt.
 import { getStore } from '@netlify/blobs';
@@ -30,6 +32,9 @@ const str = (v, max) => typeof v === 'string' && v.length <= max;
 const num = v => typeof v === 'number' && Number.isFinite(v);
 const okCat = c => c && str(c.id, 100) && str(c.name, 200) && num(c.order) && num(c.take) && num(c.updatedAt);
 const okTask = t => t && str(t.id, 100) && str(t.categoryId, 100) && str(t.text, 20000) && num(t.createdAt) && num(t.updatedAt);
+
+const okCode = c => typeof c === 'string' && /^[a-z0-9-]{1,30}$/.test(c);
+const okUrl = u => typeof u === 'string' && /^https?:\/\/\S+$/i.test(u.trim());
 
 function changesSince(db, since) {
   const pick = map => Object.values(map).filter(r => r._s > since).map(({ _s, ...r }) => r);
@@ -63,16 +68,24 @@ export default async req => {
     const db = cur?.data || empty();
     const stamp = Math.max(Date.now(), db.clock + 1);
     let changed = false;
+    const links = [];
     for (const [kind, list] of incoming) {
       for (const r of list) {
         const old = db[kind][r.id];
-        if (!old || r.updatedAt > old.updatedAt) { db[kind][r.id] = { ...r, _s: stamp }; changed = true; }
+        if (!old || r.updatedAt > old.updatedAt) {
+          db[kind][r.id] = { ...r, _s: stamp };
+          changed = true;
+          if (kind === 'tasks' && okCode(r.code)) links.push(r);
+        }
       }
     }
     if (changed) {
       db.clock = stamp;
       const res = await store.setJSON(KEY, db, cur ? { onlyIfMatch: cur.etag } : { onlyIfNew: true });
       if (!res.modified) continue;
+      await Promise.all(links.map(t => t.deleted || !okUrl(t.text)
+        ? store.delete('link/' + t.code)
+        : store.setJSON('link/' + t.code, { url: t.text.trim() }))).catch(() => {});
     }
     const since = Number(body.since);
     return json({ ...(body.since != null && Number.isFinite(since) ? changesSince(db, since) : {}), serverTime: db.clock });

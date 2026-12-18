@@ -88,19 +88,18 @@ textarea.txt::placeholder{color:var(--dim)}
 .lsw input:checked{background:#34c759}
 .lsw input:checked::after{transform:translateX(20px)}
 .lthumb{display:block;max-width:120px;max-height:120px;margin:4px 20px 0;border-radius:8px;background:#000}
-.flash{position:fixed;inset:0;z-index:10;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:18px;
+.flash{position:fixed;inset:0;z-index:10;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:18px;touch-action:manipulation;-webkit-user-select:none;user-select:none;
   padding:calc(env(safe-area-inset-top) + 32px) calc(env(safe-area-inset-right) + 32px) calc(env(safe-area-inset-bottom) + 32px) calc(env(safe-area-inset-left) + 32px);
   background:rgba(12,12,12,.97);text-align:center;animation:fin .25s ease-out}
 @keyframes fin{from{opacity:0}to{opacity:1}}
 .flash p{margin:0}
 .fcat{display:flex;align-items:center;gap:8px;color:var(--dim);font-size:14px}
 .ftext{max-width:620px;font-size:clamp(26px,6.5vw,40px);line-height:1.25;font-weight:500;text-wrap:balance;overflow-wrap:anywhere}
-.fcount{position:relative;width:48px;height:48px;display:grid;place-items:center;color:var(--dim);font-size:16px;font-variant-numeric:tabular-nums}
-.fcount svg{position:absolute;inset:0;width:48px;height:48px;transform:rotate(-90deg)}
-.fcount circle{fill:none;stroke:var(--acc);stroke-width:2.5;stroke-dasharray:107;stroke-dashoffset:0}
-.flash.go .fcount circle{animation:ring 3s linear forwards}
-@keyframes ring{to{stroke-dashoffset:107}}
-@media (prefers-reduced-motion:reduce){.flash{animation:none}.flash.go .fcount circle{animation:none}}
+.fw{display:inline-block;padding:2px 1px;opacity:.3;transition:opacity .15s}
+.fw.next{opacity:.75;text-decoration:underline 2px var(--acc);text-underline-offset:6px}
+.fw.read{opacity:1}
+.fhint{color:var(--dim);font-size:13px}
+@media (prefers-reduced-motion:reduce){.flash{animation:none}}
 /* Main note: the task to do now floats in the middle of the screen; the rest of the list scrolls behind it. */
 .now{position:sticky;top:30vh;z-index:2;margin:max(12px,calc(30vh - 96px)) 10px 14px;padding:2px 0 6px;background:#2b2b2b;border:1px solid #3a3a3a;border-radius:14px;box-shadow:0 10px 32px rgba(0,0,0,.65)}
 .nlabel{margin:0;padding:10px 20px 0;font-size:12px;font-weight:600;letter-spacing:.1em;text-transform:uppercase;color:var(--acc)}
@@ -118,6 +117,12 @@ textarea.txt::placeholder{color:var(--dim)}
 .note.flipin{animation:flipin .32s ease-out}
 @keyframes flipin{from{transform:perspective(1200px) rotateY(-90deg)}to{transform:none}}
 .ib.on{color:var(--acc)}
+.lrow .fdot{color:var(--dim)}
+.slink{flex:none;align-self:center;max-width:40%;height:32px;padding:0 10px;margin-left:4px;border:1px solid var(--line);border-radius:16px;font-size:13px;color:var(--acc);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.psw{min-height:40px;font-size:14px;color:var(--dim)}
+.addchip{padding:0 10px;color:var(--tx)}
+.addchip svg{width:18px;height:18px}
+.nh h1{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .rgh{padding:16px 12px 0}
 .rgh .lbl{max-width:none;height:32px;font-size:14px;font-weight:600}
 .rtext{margin:2px 20px 6px 34px;padding-left:12px;border-left:2px solid var(--line);white-space:pre-wrap;overflow-wrap:anywhere;line-height:1.55;font-size:15px}

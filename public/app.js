@@ -27,6 +27,9 @@ const I = {
   back: sv('<path d="M19 12H5m6-6-6 6 6 6"/>'),
   more: sv('<circle cx="12" cy="5" r="1.2"/><circle cx="12" cy="12" r="1.2"/><circle cx="12" cy="19" r="1.2"/>'),
   plus: sv('<path d="M12 5v14M5 12h14"/>'),
+  play: sv('<path d="M7 4.5v15l12.5-7.5z"/>'),
+  stop: sv('<rect x="6" y="6" width="12" height="12" rx="1.5"/>'),
+  link: sv('<path d="M10 14a4.5 4.5 0 0 0 6.4 0l3-3a4.5 4.5 0 0 0-6.4-6.4l-1 1M14 10a4.5 4.5 0 0 0-6.4 0l-3 3a4.5 4.5 0 0 0 6.4 6.4l1-1"/>'),
   down: sv('<path d="m6 9 6 6 6-6"/>'),
   up: sv('<path d="m6 15 6-6 6 6"/>'),
   paste: sv('<rect x="5" y="4" width="14" height="17" rx="2"/><path d="M9 4V3h6v1M9 10h6M9 14h6"/>'),
@@ -62,10 +65,12 @@ const liveCat = id => { const c = S.cats.get(id); return c && !c.deleted ? c : n
 const tasksOf = id => allTasks().filter(t => !t.deleted && t.categoryId === id);
 const doneSort = ts => ts.filter(t => t.doneAt != null).sort((a, b) => b.doneAt - a.doneAt);
 const color = c => COLORS[(c.color ?? 0) % COLORS.length];
-// List type: 'main' (default, feeds the main note), 'solo' (standalone checklist), 'flash' (flashcard messages).
-const modeOf = c => (c && (c.mode === 'solo' || c.mode === 'flash') ? c.mode : 'main');
+// List type: 'main' (default, feeds the main note), 'solo' (standalone checklist), 'flash' (flashcard messages),
+// 'links' (web links, each with its own short link).
+const modeOf = c => (c && (c.mode === 'solo' || c.mode === 'flash' || c.mode === 'links') ? c.mode : 'main');
 const onMain = c => modeOf(c) === 'main';
-const MODES = { main: 'Main note', solo: 'Standalone list', flash: 'Flashcard list' };
+const MODES = { main: 'Main note', solo: 'Standalone list', flash: 'Flashcard list', links: 'Link list' };
+const TAGS = { solo: 'standalone', flash: 'flashcards', links: 'links' };
 const plural = (n, w) => `${n} ${w}${n === 1 ? '' : 's'}`;
 
 const okCat = c => c && typeof c.id === 'string' && typeof c.name === 'string' && Number.isFinite(c.order) && Number.isFinite(c.take);
@@ -99,6 +104,8 @@ function merge(data, persist) {
 
 function createTask(categoryId, text, quiet) {
   const t = { id: crypto.randomUUID(), categoryId, text, createdAt: now(), updatedAt: 0, doneAt: null, deleted: false };
+  const L = modeOf(liveCat(categoryId)) === 'links' && parseLink(text);
+  if (L) { t.text = L.url; t.code = L.code; }
   putTask(t, quiet);
   return t;
 }
@@ -268,21 +275,89 @@ function tapOrDouble(k, single, double, delaySingle) {
   if (!single) return;
   if (delaySingle) tapT = setTimeout(single, 280); else single();
 }
-function renameBox(c) {
-  if (!c) return;
+// A small box that asks for a name (used to rename a category and to make a new one).
+function askName(title, value, done) {
   const d = $('#renameDlg'), i = $('#renameIn');
-  i.value = c.name;
+  $('.dlg-t', d).textContent = title;
+  i.value = value;
   d.returnValue = '';
   d.showModal();
   i.focus();
   i.select();
-  d.addEventListener('close', () => {
-    const v = i.value.trim().slice(0, 60);
-    if (d.returnValue !== 'ok' || !v || v === c.name || c.deleted) return;
+  d.addEventListener('close', () => { const v = i.value.trim().slice(0, 60); if (d.returnValue === 'ok' && v) done(v); }, { once: true });
+}
+function renameBox(c) {
+  if (!c) return;
+  askName('Rename category', c.name, v => {
+    if (v === c.name || c.deleted) return;
     const other = findCat(v, c.id);
     if (other) mergeInto(c, other, c.name);
     else { c.name = v; putCat(c); toast(`Renamed to “${v}”`); }
-  }, { once: true });
+  });
+}
+// The + at the start of the category chips: name a new category and start adding to it.
+function chipNew() {
+  askName('New category', '', v => {
+    let c = findCat(v);
+    if (!c) {
+      const cs = cats();
+      c = { id: crypto.randomUUID(), name: v, order: cs.length ? cs[cs.length - 1].order + 1 : 0, take: 2,
+        color: pickColor(), createdAt: now(), updatedAt: 0, deleted: false };
+      putCat(c);
+      toast(`Made “${v}”`);
+    }
+    selectCat(c.id);
+    inp.focus();
+  });
+}
+
+// ---------- short links ----------
+// In a Link list, each link gets a short code. keeper-site/s/<code> sends anyone to the full link.
+// The code is made here (works offline); the link starts working once it has synced.
+const CODE_CH = 'abcdefghjkmnpqrstuvwxyz23456789';
+const shortUrl = code => `${location.origin}/s/${code}`;
+function parseLink(text) {
+  const m = text.trim().match(/^(?:(\S+)\s+)?((?:https?:\/\/)?[^\s.]+\.[^\s]+)$/i);
+  if (!m) return null;
+  const url = /^https?:\/\//i.test(m[2]) ? m[2] : 'https://' + m[2];
+  const used = new Set(allTasks().filter(t => t.code && !t.deleted).map(t => t.code));
+  let code = (m[1] || '').toLowerCase().replace(/[^a-z0-9-]/g, '').slice(0, 30);
+  if (code && used.has(code)) { let n = 2; while (used.has(code + n)) n++; code += n; }
+  while (!code || used.has(code)) code = Array.from(crypto.getRandomValues(new Uint8Array(5)), b => CODE_CH[b % CODE_CH.length]).join('');
+  return { url, code };
+}
+function linkRow(t) {
+  return `<li class="row lrow" data-id="${t.id}"><span class="fdot" aria-hidden="true">${I.link}</span>`
+    + `<textarea class="txt" rows="1" data-a="edit" data-k="txt:${t.id}" aria-label="Link" enterkeyhint="next">${esc(t.text)}</textarea>`
+    + (t.code ? `<button class="slink" data-a="copyLink" aria-label="Copy short link">/s/${esc(t.code)}</button>` : '')
+    + `<span class="tgrip" aria-hidden="true">${I.grip}</span><button class="x" data-a="del" aria-label="Delete link">${I.x}</button></li>`;
+}
+function copyLink(id) {
+  const t = S.tasks.get(id);
+  if (t?.code) writeClip(shortUrl(t.code)).then(ok => toast(!ok ? "Couldn't copy" : syncOn() ? 'Short link copied' : 'Copied. Turn on sync so it works', null, 3000));
+}
+
+// ---------- read Rules of thumb aloud (▶ on the main note) ----------
+// Uses the phone's own voice, so it works offline. Categories can be left out (switch under their Rules of thumb).
+let speaking = 0;
+function playRules() {
+  const ss = window.speechSynthesis;
+  if (!ss) return toast("This device can't read aloud");
+  if (speaking) { speaking = 0; ss.cancel(); return render(); }
+  const parts = [];
+  for (const c of cats()) {
+    if (c.play === false || !c.rules?.trim()) continue;
+    parts.push(c.name + '.', ...c.rules.split('\n').map(l => l.trim()).filter(Boolean));
+  }
+  if (!parts.length) return toast('No Rules of thumb to play');
+  ss.cancel();
+  const run = speaking = now();
+  parts.forEach((p, i) => {
+    const u = new SpeechSynthesisUtterance(p);
+    if (i === parts.length - 1) u.onend = u.onerror = () => { if (speaking === run) { speaking = 0; render(); } };
+    ss.speak(u);
+  });
+  render();
 }
 
 // Tap the small copy button next to a category to copy its name.
@@ -580,6 +655,7 @@ function vMain() {
       ? `<input id="q" class="title-in" type="search" data-a="q" data-k="q" placeholder="Search" aria-label="Search" value="${esc(searchQ)}" autocomplete="off" enterkeyhint="search">`
         + `<div class="icons"><button class="ib" data-a="closeSearch" aria-label="Close search">${I.x}</button></div>`
       : `<h1>${flipped ? 'Rules of thumb' : 'Keeper'}</h1><div class="icons"><button class="ib" data-a="search" data-k="search" aria-label="Search">${I.search}</button>`
+        + `<button class="ib${speaking ? ' on' : ''}" data-a="play" aria-label="${speaking ? 'Stop reading' : 'Read Rules of thumb aloud'}">${speaking ? I.stop : I.play}</button>`
         + `<button class="ib${flipped ? ' on' : ''}" data-a="flip" data-k="flip" aria-pressed="${flipped}" aria-label="${flipped ? 'Show tasks' : 'Show all Rules of thumb'}">${I.flip}</button>`
         + `<button class="ib" data-a="menu" aria-label="Categories">${I.menu}</button></div>`)
     + `</header><div id="body">${searching ? searchBody() : flipped ? rulesBody() : mainBody()}</div></section>`;
@@ -620,6 +696,12 @@ function searchBody() {
     + `</ul>`).join('');
 }
 
+const MODENOTE = {
+  flash: 'Flashcard list: one of these shows on screen each time you open Keeper. Not shown on the main note.',
+  solo: 'Standalone list: not shown on the main note. Write a line in CAPITALS to make it a title you can fold.',
+  links: 'Link list: paste a link and it gets a short link. To choose the short name, write it first, e.g. “cv https://…”. Tap the short link to copy it.',
+};
+
 function vCat(c) {
   const ts = tasksOf(c.id);
   const open = ts.filter(t => t.doneAt == null).sort(compareTasks);
@@ -630,12 +712,12 @@ function vCat(c) {
     + `<div class="menu" id="moreMenu" role="menu" hidden><p class="mlabel">This list is a…</p>`
     + Object.entries(MODES).map(([m, label]) => `<button role="menuitemradio" aria-checked="${modeOf(c) === m}" data-a="mode" data-mode="${m}">${modeOf(c) === m ? I.check : '<span class="ck"></span>'}${label}</button>`).join('')
     + `<div class="msep"></div><button class="danger" role="menuitem" data-a="delCat">Delete category</button></div></div></header>`
-    + (modeOf(c) !== 'main' ? `<p class="modenote">${modeOf(c) === 'flash' ? 'Flashcard list: one of these flashes on screen each time you open Keeper. Not shown on the main note.' : 'Standalone list: not shown on the main note. Write a line in CAPITALS to make it a title you can fold.'}</p>` : '')
+    + (modeOf(c) !== 'main' ? `<p class="modenote">${MODENOTE[modeOf(c)]}${modeOf(c) === 'links' && !syncOn() ? ' <b>Turn on “Sync between devices” (☰) so short links work.</b>' : ''}</p>` : '')
     + vRules(c)
-    + `<ul class="list">${modeOf(c) === 'solo' ? soloRows(open) : open.map(t => row(t, { edit: true, flash: modeOf(c) === 'flash' })).join('')}`
+    + `<ul class="list">${modeOf(c) === 'solo' ? soloRows(open) : modeOf(c) === 'links' ? open.map(linkRow).join('') : open.map(t => row(t, { edit: true, flash: modeOf(c) === 'flash' })).join('')}`
     + `<li class="row"><button class="plus" data-a="addFocus" tabindex="-1" aria-hidden="true">${I.plus}</button>`
     + `<textarea class="txt" rows="1" data-a="draft" data-k="add:${c.id}" placeholder="List item" aria-label="New list item" enterkeyhint="enter">${esc(draft[c.id] || '')}</textarea></li></ul>`
-    + (modeOf(c) === 'flash' ? '' : completed(doneSort(ts), 'cat', {}))
+    + (modeOf(c) === 'flash' || modeOf(c) === 'links' ? '' : completed(doneSort(ts), 'cat', {}))
     + `</section>`;
 }
 
@@ -643,6 +725,7 @@ function vCat(c) {
 function vRules(c) {
   const open = ls.get('ro:' + c.id, !!c.rules);
   return `<div class="rules${open ? ' open' : ''}"><button class="ctoggle" data-a="toggleRules" data-k="ro:${c.id}" aria-expanded="${open}">${I.down}<span>Rules of thumb</span></button>`
+    + (open ? `<label class="lsw psw"><span>Read aloud with ▶</span><input type="checkbox" role="switch" data-a="playInc"${c.play !== false ? ' checked' : ''} aria-label="Include in ▶ playback"></label>` : '')
     + (open ? `<textarea class="rulebox" data-a="rules" data-k="rules:${c.id}" placeholder="What you follow when you set tasks here, e.g. “One call to a friend every week”" aria-label="Rules of thumb">${esc(c.rules || '')}</textarea>` : '')
     + `</div>`;
 }
@@ -656,7 +739,7 @@ function vMenu() {
     + `<ul class="list">` + cs.map((c, i) => `<li class="crow" data-id="${c.id}" style="--c:${color(c)}">`
       + `<button class="swdel" data-a="swdel" tabindex="-1">Delete</button><div class="cin">`
       + `<span class="grip" aria-hidden="true">${I.grip}</span>`
-      + `<button class="cname" data-a="open"><span class="dot"></span><span>${esc(c.name)}</span>${onMain(c) ? '' : `<em class="tag">${modeOf(c) === 'flash' ? 'flashcards' : 'standalone'}</em>`}</button>`
+      + `<button class="cname" data-a="open"><span class="dot"></span><span>${esc(c.name)}</span>${onMain(c) ? '' : `<em class="tag">${TAGS[modeOf(c)]}</em>`}</button>`
       + `<button class="cp" data-a="copy" aria-label="Copy the name ${esc(c.name)}" title="Copy name">${I.copy}</button>`
       + `<span class="count" title="Open tasks">${counts.get(c.id) || ''}</span>`
       + `<span class="step"><button data-a="dec" data-k="dec:${c.id}" aria-label="Take fewer from ${esc(c.name)}"${c.take > 1 ? '' : ' disabled'}>−</button>`
@@ -834,27 +917,39 @@ function vLock() {
 
 // ---------- flashcard on open ----------
 // Each time Keeper is opened (or you come back after a minute away), one message from a flashcard list
-// fills the screen for 3 seconds and can't be closed early (taps are ignored). Picks at random, never the same one twice in a row.
+// fills the screen. To close it, tap every word in order; each tap counts only 0.4 s after the last one,
+// so you really read it. Picks at random, never the same one twice in a row.
 const flashEl = $('#flash');
-let flashT = 0, hiddenAt = 0;
+const WORD_GAP = 400;
+let hiddenAt = 0, fNext = 0, fAt = 0;
 function showFlash() {
   const pool = allTasks().filter(t => !t.deleted && t.doneAt == null && modeOf(liveCat(t.categoryId)) === 'flash');
   if (!pool.length) return;
   const last = ls.get('lastFlash', null);
   const pick = pool.length > 1 ? pool.filter(t => t.id !== last) : pool;
   const t = pick[Math.floor(Math.random() * pick.length)];
+  const words = t.text.split(/\s+/).filter(Boolean);
+  if (!words.length) return;
   ls.set('lastFlash', t.id);
   const c = liveCat(t.categoryId);
-  flashEl.innerHTML = `<p class="fcat" style="--c:${color(c)}"><span class="dot"></span>${esc(c.name)}</p><p class="ftext">${esc(t.text)}</p><div class="fcount"><svg viewBox="0 0 40 40" aria-hidden="true"><circle cx="20" cy="20" r="17"/></svg><span>3</span></div>`;
+  flashEl.innerHTML = `<p class="fcat" style="--c:${color(c)}"><span class="dot"></span>${esc(c.name)}</p>`
+    + `<p class="ftext">${words.map((w, i) => `<span class="fw${i ? '' : ' next'}" data-i="${i}">${esc(w)}</span>`).join(' ')}</p>`
+    + `<p class="fhint">Tap each word to read on</p>`;
+  fNext = 0;
+  fAt = now();
   flashEl.hidden = false;
-  flashEl.classList.remove('go');
-  void flashEl.offsetWidth; // restart the countdown ring animation
-  flashEl.classList.add('go');
-  let n = 3;
-  clearInterval(flashT);
-  flashT = setInterval(() => { n--; if (n > 0) flashEl.querySelector('.fcount span').textContent = n; else hideFlash(); }, 1000);
 }
-function hideFlash() { clearInterval(flashT); flashEl.hidden = true; }
+function hideFlash() { flashEl.hidden = true; }
+flashEl.addEventListener('pointerdown', e => {
+  e.preventDefault();
+  const w = e.target.closest('.fw');
+  if (!w || +w.dataset.i !== fNext || now() - fAt < WORD_GAP) return;
+  fAt = now();
+  w.classList.replace('next', 'read');
+  const n = $$('.fw', flashEl)[++fNext];
+  if (n) n.classList.add('next');
+  else setTimeout(hideFlash, 250);
+});
 document.addEventListener('visibilitychange', () => {
   if (document.visibilityState === 'hidden') hiddenAt = now();
   else if (loaded && hiddenAt && now() - hiddenAt > 60000 && lockEl.hidden) lock() || showFlash();
@@ -931,7 +1026,7 @@ function renderChips() {
   if (key === chipsKey) return;
   chipsKey = key;
   const x = chipsEl.scrollLeft;
-  chipsEl.innerHTML = cs.map(c => `<button type="button" class="chip" data-a="chip" data-id="${c.id}" aria-pressed="${c.id === sel}" style="--c:${color(c)}"><span class="dot"></span>${esc(c.name)}</button>`).join('');
+  chipsEl.innerHTML = `<button type="button" class="chip addchip" data-a="chipNew" aria-label="New category">${I.plus}</button>` + cs.map(c => `<button type="button" class="chip" data-a="chip" data-id="${c.id}" aria-pressed="${c.id === sel}" style="--c:${color(c)}"><span class="dot"></span>${esc(c.name)}</button>`).join('');
   chipsEl.scrollLeft = x;
   const on = $('[aria-pressed=true]', chipsEl);
   if (on) chipsEl.scrollLeft = Math.max(0, Math.min(chipsEl.scrollLeft, on.offsetLeft - 8), on.offsetLeft + on.offsetWidth - chipsEl.clientWidth + 8);
@@ -1064,6 +1159,9 @@ document.addEventListener('click', e => {
     case 'del': removeTask(id); break;
     case 'cat': go('#/c/' + el.dataset.cat); break;
     case 'search': searchQ = ''; render(); $('#q')?.focus(); break;
+    case 'play': playRules(); break;
+    case 'chipNew': chipNew(); break;
+    case 'copyLink': copyLink(id); break;
     case 'flip': {
       flipped = !flipped;
       render();
@@ -1125,6 +1223,7 @@ document.addEventListener('change', e => {
   } else if (el.dataset.a === 'import') importJSON(el);
   else if (el.dataset.a === 'lockOn') { ls.set('lock', el.checked); if (el.checked) lockPicture().then(render); else render(); }
   else if (el.dataset.a === 'lockPic') saveLockPic(el);
+  else if (el.dataset.a === 'playInc') { const c = liveCat(route.id); if (c) { c.play = el.checked; putCat(c, true); } }
 });
 
 document.addEventListener('input', e => {

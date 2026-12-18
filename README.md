@@ -25,6 +25,12 @@ Example: Social (takes 3) is above Cooking (takes 2), so the main note shows
   The picture stays on that device only.
 - **Flip button** (next to 🔍): turns the main note over to show every category's Rules of thumb together, to read
   while you add tasks. Tap a category name there to open it; tap the flip button again to see your tasks.
+- **▶ Play** (main note, top): reads all your Rules of thumb aloud with the phone's own voice (works offline).
+  Tap ■ to stop. To leave a category out, open its Rules of thumb and switch off “Read aloud with ▶”.
+- **＋ chip** (start of the category chips at the bottom): name a new category and start adding to it straight away.
+- **Link lists / short links:** make a category a “Link list” (⋮ in the category). Paste a link and it gets a short link
+  like `your-keeper-site/s/ab3kx`; write a name first (`cv https://…`) to choose it (`/s/cv`). Tap the short link to copy.
+  Short links need sync turned on, and start working once the link has synced. Anyone can open a short link.
 - **Tap a category label** (e.g. "• Cooking") to open that category note, where you can drag a task by its ⋮⋮ grip
   to change its order (the main note follows it), edit text, add items
   with "+ List item" (Enter adds another), rename the note, or delete it (⋮ menu).
@@ -41,7 +47,7 @@ Example: Social (takes 3) is above Cooking (takes 2), so the main note shows
 - **List types:** in a category note, ⋮ → *This list is a…*: **Main note** (default, feeds the main note),
   **Standalone list** (a normal checklist that never appears on the main note), or **Flashcard list** (reminders and
   motivational messages, no checkboxes, not on the main note). Each time you open Keeper, or come back after a minute
-  away, one flashcard fills the screen for 3 seconds and stays until the countdown ends.
+  away, one flashcard fills the screen. Tap each word in order (0.4 s apart) to read it through; then it closes.
 - **Rules of thumb:** in every category note, tap **Rules of thumb** to show or hide your own guidelines for that
   category above its checklist. Type in the box; it saves and syncs like everything else.
 - **Import list:** ☰ → **Import list**. Tap **Copy prompt for AI**, paste it into your AI with your own list,

@@ -363,8 +363,9 @@ function playRules() {
   if (speaking) { speaking = 0; ss.cancel(); return render(); }
   const parts = [];
   for (const c of cats()) {
-    if (c.play === false || !c.rules?.trim()) continue;
-    parts.push(c.name + '.', ...c.rules.split('\n').map(l => l.trim()).filter(Boolean));
+    const lines = [...(c.rules || '').split('\n').map(l => l.trim()).filter(Boolean), ...flashLines(c)];
+    if (c.play === false || !lines.length) continue;
+    parts.push(c.name + '.', ...lines);
   }
   if (!parts.length) return toast('No Rules of thumb to play');
   ss.cancel();
@@ -679,11 +680,14 @@ function vMain() {
 }
 
 // The back of the main note: every category's Rules of thumb in one place, in priority order, to read while adding tasks.
+// Each category's Rules of thumb, plus every card of a flashcard list (in list order).
+const flashLines = c => modeOf(c) === 'flash' ? tasksOf(c.id).filter(t => t.doneAt == null).sort(compareTasks).map(t => t.text.trim()).filter(Boolean) : [];
 function rulesBody() {
-  const cs = cats().filter(c => c.rules && c.rules.trim());
+  const cs = cats().map(c => ({ c, r: (c.rules || '').trim(), f: flashLines(c) })).filter(x => x.r || x.f.length);
   if (!cs.length) return vVoice() + `<p class="empty">No Rules of thumb yet. Open a category and write some under “Rules of thumb”.</p>`;
-  return vVoice() + cs.map(c => `<h2 class="gh rgh" style="--c:${color(c)}"><button class="lbl" data-a="cat" data-cat="${c.id}"><span class="dot"></span><span>${esc(c.name)}</span></button></h2>`
-    + `<div class="rtext">${linkify(c.rules.trim())}</div>`).join('');
+  return vVoice() + cs.map(({ c, r, f }) => `<h2 class="gh rgh" style="--c:${color(c)}"><button class="lbl" data-a="cat" data-cat="${c.id}"><span class="dot"></span><span>${esc(c.name)}</span></button></h2>`
+    + (r ? `<div class="rtext">${linkify(r)}</div>` : '')
+    + (f.length ? `<ul class="rtext rflash">${f.map(t => `<li>${linkify(t)}</li>`).join('')}</ul>` : '')).join('');
 }
 
 function mainBody() {

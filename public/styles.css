@@ -134,6 +134,8 @@ textarea.txt::placeholder{color:var(--dim)}
 .addchip{padding:0 10px;color:var(--tx)}
 .addchip svg{width:18px;height:18px}
 .nh h1{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.rflash{list-style:none}
+.rflash li+li{margin-top:6px}
 .rgh{padding:16px 12px 0}
 .rgh .lbl{max-width:none;height:32px;font-size:14px;font-weight:600}
 .rtext{margin:2px 20px 6px 34px;padding-left:12px;border-left:2px solid var(--line);white-space:pre-wrap;overflow-wrap:anywhere;line-height:1.55;font-size:15px}

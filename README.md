@@ -28,15 +28,15 @@ Example: Social (takes 3) is above Cooking (takes 2), so the main note shows
 - **▶ Play** (main note, top): reads all your Rules of thumb aloud with the phone's own voice (works offline).
   Tap ■ to stop. To leave a category out, open its Rules of thumb and switch off “Read aloud with ▶”.
 - **＋ chip** (start of the category chips at the bottom): name a new category and start adding to it straight away.
-- **Link lists / short links:** make a category a “Link list” (⋮ in the category). Paste a link and it gets a short link
-  like `your-keeper-site/s/ab3kx`; write a name first (`cv https://…`) to choose it (`/s/cv`). Tap the short link to copy.
-  Short links need sync turned on, and start working once the link has synced. Anyone can open a short link.
-- **Copy links:** any task with a link gets a blue copy button; links inside Rules of thumb (on the flipped side) copy
-  when tapped. In a Link list, the copy button copies the full link and the `/s/…` button copies the short link.
+- **Links behind text:** write some text and paste a link after it (`My CV https://…`). Only "My CV" shows; tap it to
+  open the link. Works in every list, the add bar and Import list. In a category list the 🔗 next to it changes, opens
+  or removes the link. A task that is only a link keeps a copy button. Links in Rules of thumb copy when tapped.
+- **Voice → tasks** now also works on iPhone and iPad (Safari).
 - **On a computer:** after 5 minutes without using the mouse or keyboard, Keeper goes completely black; click 5 times to
   get back in (switch: ☰ → Lock screen). On the flipped (Rules of thumb) side there's **Record tasks by voice**
   (Chrome/Edge): speak, stop, then **Send to ChatGPT** opens ChatGPT with a prompt that sorts what you said into your
   categories. Copy its answer, click **Paste answer in Import list**, paste, and import.
+- **Add under a title** (standalone lists): tap the + on a title to type tasks straight under it; Enter adds the next.
 - **Recurring tasks:** end a task with `*` (e.g. `Stretch *`); the `*` is hidden on the main note. Tick it and the next
   task takes its place; as soon as you tick another task in that category, it comes back to its old spot.
   "Clear all" never removes recurring tasks.

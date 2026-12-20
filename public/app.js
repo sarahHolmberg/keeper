@@ -67,11 +67,11 @@ const tasksOf = id => allTasks().filter(t => !t.deleted && t.categoryId === id);
 const doneSort = ts => ts.filter(t => t.doneAt != null).sort((a, b) => b.doneAt - a.doneAt);
 const color = c => COLORS[(c.color ?? 0) % COLORS.length];
 // List type: 'main' (default, feeds the main note), 'solo' (standalone checklist), 'flash' (flashcard messages),
-// 'links' (web links, each with its own short link).
-const modeOf = c => (c && (c.mode === 'solo' || c.mode === 'flash' || c.mode === 'links') ? c.mode : 'main');
+// (Old 'links' lists are shown as standalone lists.)
+const modeOf = c => (c && (c.mode === 'solo' || c.mode === 'flash') ? c.mode : c?.mode === 'links' ? 'solo' : 'main');
 const onMain = c => modeOf(c) === 'main';
-const MODES = { main: 'Main note', solo: 'Standalone list', flash: 'Flashcard list', links: 'Link list' };
-const TAGS = { solo: 'standalone', flash: 'flashcards', links: 'links' };
+const MODES = { main: 'Main note', solo: 'Standalone list', flash: 'Flashcard list' };
+const TAGS = { solo: 'standalone', flash: 'flashcards' };
 const plural = (n, w) => `${n} ${w}${n === 1 ? '' : 's'}`;
 
 const okCat = c => c && typeof c.id === 'string' && typeof c.name === 'string' && Number.isFinite(c.order) && Number.isFinite(c.take);
@@ -105,8 +105,8 @@ function merge(data, persist) {
 
 function createTask(categoryId, text, quiet) {
   const t = { id: crypto.randomUUID(), categoryId, text, createdAt: now(), updatedAt: 0, doneAt: null, deleted: false };
-  const L = modeOf(liveCat(categoryId)) === 'links' && parseLink(text);
-  if (L) { t.text = L.url; t.code = L.code; }
+  const L = splitLink(text);
+  if (L) { t.text = L.text; t.url = L.url; }
   putTask(t, quiet);
   return t;
 }
@@ -330,27 +330,6 @@ function chipNew() {
   });
 }
 
-// ---------- short links ----------
-// In a Link list, each link gets a short code. keeper-site/s/<code> sends anyone to the full link.
-// The code is made here (works offline); the link starts working once it has synced.
-const CODE_CH = 'abcdefghjkmnpqrstuvwxyz23456789';
-const shortUrl = code => `${location.origin}/s/${code}`;
-function parseLink(text) {
-  const m = text.trim().match(/^(?:(\S+)\s+)?((?:https?:\/\/)?[^\s.]+\.[^\s]+)$/i);
-  if (!m) return null;
-  const url = /^https?:\/\//i.test(m[2]) ? m[2] : 'https://' + m[2];
-  const used = new Set(allTasks().filter(t => t.code && !t.deleted).map(t => t.code));
-  let code = (m[1] || '').toLowerCase().replace(/[^a-z0-9-]/g, '').slice(0, 30);
-  if (code && used.has(code)) { let n = 2; while (used.has(code + n)) n++; code += n; }
-  while (!code || used.has(code)) code = Array.from(crypto.getRandomValues(new Uint8Array(5)), b => CODE_CH[b % CODE_CH.length]).join('');
-  return { url, code };
-}
-function linkRow(t) {
-  return `<li class="row lrow" data-id="${t.id}"><span class="fdot" aria-hidden="true">${I.link}</span>`
-    + `<textarea class="txt" rows="1" data-a="edit" data-k="txt:${t.id}" aria-label="Link" enterkeyhint="next">${esc(t.text)}</textarea>`
-    + cpBtn + (t.code ? `<button class="slink" data-a="copyLink" aria-label="Copy short link">/s/${esc(t.code)}</button>` : '')
-    + `<span class="tgrip" aria-hidden="true">${I.grip}</span><button class="x" data-a="del" aria-label="Delete link">${I.x}</button></li>`;
-}
 // Links anywhere (tasks, link lists, Rules of thumb) get a one-tap copy.
 const URL_RE = /\b(?:https?:\/\/|www\.)[^\s<>"]+/gi;
 const urlsIn = s => (s.match(URL_RE) || []).map(u => u.replace(/[.,;:!?)\]}'"]+$/, ''));
@@ -366,10 +345,6 @@ function linkify(s) {
     i = m.index + u.length;
   }
   return out + esc(s.slice(i));
-}
-function copyLink(id) {
-  const t = S.tasks.get(id);
-  if (t?.code) writeClip(shortUrl(t.code)).then(ok => toast(!ok ? "Couldn't copy" : syncOn() ? 'Short link copied' : 'Copied. Turn on sync so it works', null, 3000));
 }
 
 // ---------- read Rules of thumb aloud (▶ on the main note) ----------
@@ -608,6 +583,7 @@ function render() {
   if (fresh) { shownRoute = route; scrollTo(0, 0); }
   restoreFocus(f);
   if (focusAfter === 'title') { const t = $('.title-in'); if (t) { t.focus(); t.select(); } focusAfter = null; }
+  else if (focusAfter) { $(`[data-k="${focusAfter}"]`)?.focus(); focusAfter = null; }
   if (highlight) {
     const row = $(`[data-id="${CSS.escape(highlight)}"]`, app);
     highlight = null;
@@ -643,11 +619,12 @@ function row(t, { label, edit, flash }) {
   const c = S.cats.get(t.categoryId);
   const text = edit && !t.doneAt
     ? `<textarea class="txt" rows="1" data-a="edit" data-k="txt:${t.id}" aria-label="Task" enterkeyhint="next">${esc(t.text)}</textarea>`
-    : `<p class="txt">${esc(shown(t.text))}</p>`;
+    : `<p class="txt">${t.url ? `<a class="tlink" href="${esc(t.url)}" target="_blank" rel="noopener">${esc(shown(t.text))}</a>` : esc(shown(t.text))}</p>`;
   return `<li class="row${t.doneAt ? ' done' : ''}" data-id="${t.id}">`
     + (flash ? `<span class="fdot" aria-hidden="true">${I.spark}</span>`
       : `<input type="checkbox" class="cb" data-a="tick" data-k="chk:${t.id}"${t.doneAt ? ' checked' : ''} aria-label="${t.doneAt ? 'Mark not done' : 'Mark done'}: ${esc(t.text)}">`)
-    + text + (hasUrl(t.text) ? cpBtn : '') + (label && c ? catLabel(c) : '')
+    + text + (t.url && edit && !t.doneAt ? `<button class="lk" data-a="linkEdit" aria-label="Link: ${esc(t.url)}" title="${esc(t.url)}">${I.link}</button>` : '')
+    + (!t.url && hasUrl(t.text) ? cpBtn : '') + (label && c ? catLabel(c) : '')
     + (edit && !t.doneAt ? `<span class="tgrip" aria-hidden="true">${I.grip}</span>` : '')
     + `<button class="x" data-a="del" aria-label="Delete task">${I.x}</button></li>`;
 }
@@ -657,6 +634,7 @@ function titleRow(t, folded, hidden) {
     + `<button class="tfold" data-a="fold" data-k="fold:${t.id}" aria-expanded="${!folded}" aria-label="${folded ? 'Show' : 'Hide'} the tasks under ${esc(t.text)}">${I.down}</button>`
     + `<textarea class="txt" rows="1" data-a="edit" data-k="txt:${t.id}" aria-label="Title" enterkeyhint="next">${esc(t.text)}</textarea>`
     + (folded && hidden ? `<span class="tcount">${hidden}</span>` : '')
+    + `<button class="tadd" data-a="addUnder" aria-label="Add a task under ${esc(t.text)}">${I.plus}</button>`
     + `<span class="tgrip" aria-hidden="true">${I.grip}</span>`
     + `<button class="x" data-a="del" aria-label="Delete title">${I.x}</button></li>`;
 }
@@ -672,8 +650,48 @@ function soloRows(open) {
       while (i + 1 + n < open.length && !isTitle(open[i + 1 + n])) n++;
       out += titleRow(t, folded, n);
     } else if (!folded) out += row(t, { edit: true });
+    if (under && under.after === t.id && !(isTitle(t) && folded)) out += underRow(t);
   }
   return out;
+}
+// Typing box right under a title (tap the title's +). Each Enter adds a task there and keeps the box open.
+let under = null;
+function underRow(t) {
+  const title = S.tasks.get(under.title);
+  return `<li class="row"><span class="plus" aria-hidden="true">${I.plus}</span><textarea class="txt" rows="1" data-a="under" data-k="under" placeholder="Add under ${esc(title ? title.text : '')}" aria-label="New task here" enterkeyhint="enter"></textarea></li>`;
+}
+function commitUnder(el, keepOpen) {
+  const v = el.value.trim(), after = S.tasks.get(under?.after);
+  if (!v || !after) { under = null; return render(); }
+  const open = tasksOf(after.categoryId).filter(x => x.doneAt == null).sort(compareTasks);
+  const next = open[open.indexOf(after) + 1], k = x => x.pos ?? x.createdAt;
+  const t = createTask(after.categoryId, v, true);
+  t.pos = next ? (k(after) + k(next)) / 2 : k(after) + 1000;
+  putTask(t, true);
+  if (keepOpen) { under.after = t.id; focusAfter = 'under'; } else under = null;
+  render();
+}
+
+// ---------- links behind text ----------
+// Write some text and paste a link after it ("My CV https://…"): only "My CV" shows, and tapping it opens the link.
+// In a category list, the 🔗 next to it changes, opens or removes the link.
+function splitLink(s) {
+  const m = String(s).match(/^(.*\S)\s+((?:https?:\/\/|www\.)\S+?)(\s+\*)?\s*$/i);
+  if (!m || /^(?:https?:\/\/|www\.)\S*$/i.test(m[1])) return null;
+  return { text: m[1] + (m[3] ? ' *' : ''), url: /^www\./i.test(m[2]) ? 'https://' + m[2] : m[2] };
+}
+function linkEdit(t) {
+  if (!t) return;
+  const d = $('#linkDlg'), i = $('#linkIn');
+  i.value = t.url || '';
+  d.returnValue = '';
+  d.showModal();
+  d.addEventListener('close', () => {
+    const v = i.value.trim();
+    if (d.returnValue === 'open' && t.url) window.open(t.url, '_blank', 'noopener');
+    else if (d.returnValue === 'remove' || (d.returnValue === 'ok' && !v)) { delete t.url; putTask(t); toast('Link removed'); }
+    else if (d.returnValue === 'ok' && v !== t.url) { t.url = /^https?:\/\//i.test(v) ? v : 'https://' + v; putTask(t); toast('Link saved'); }
+  }, { once: true });
 }
 
 function completed(done, key, opts) {
@@ -699,13 +717,14 @@ function vMain() {
 
 // The back of the main note: every category's Rules of thumb in one place, in priority order, to read while adding tasks.
 // Each category's Rules of thumb, plus every card of a flashcard list (in list order).
-const flashLines = c => modeOf(c) === 'flash' ? tasksOf(c.id).filter(t => t.doneAt == null).sort(compareTasks).map(t => shown(t.text).trim()).filter(Boolean) : [];
+const flashCards = c => modeOf(c) === 'flash' ? tasksOf(c.id).filter(t => t.doneAt == null && t.text.trim()).sort(compareTasks) : [];
+const flashLines = c => flashCards(c).map(t => shown(t.text).trim());
 function rulesBody() {
-  const cs = cats().map(c => ({ c, r: (c.rules || '').trim(), f: flashLines(c) })).filter(x => x.r || x.f.length);
+  const cs = cats().map(c => ({ c, r: (c.rules || '').trim(), f: flashCards(c) })).filter(x => x.r || x.f.length);
   if (!cs.length) return vVoice() + `<p class="empty">No Rules of thumb yet. Open a category and write some under “Rules of thumb”.</p>`;
   return vVoice() + cs.map(({ c, r, f }) => `<h2 class="gh rgh" style="--c:${color(c)}"><button class="lbl" data-a="cat" data-cat="${c.id}"><span class="dot"></span><span>${esc(c.name)}</span></button></h2>`
     + (r ? `<div class="rtext">${linkify(r)}</div>` : '')
-    + (f.length ? `<ul class="rtext rflash">${f.map(t => `<li>${linkify(t)}</li>`).join('')}</ul>` : '')).join('');
+    + (f.length ? `<ul class="rtext rflash">${f.map(t => `<li>${t.url ? `<a class="tlink" href="${esc(t.url)}" target="_blank" rel="noopener">${esc(shown(t.text))}</a>` : linkify(shown(t.text))}</li>`).join('')}</ul>` : '')).join('');
 }
 
 function mainBody() {
@@ -738,7 +757,6 @@ function searchBody() {
 const MODENOTE = {
   flash: 'Flashcard list: one of these shows on screen each time you open Keeper. Not shown on the main note.',
   solo: 'Standalone list: not shown on the main note. Write a line in CAPITALS to make it a title you can fold.',
-  links: 'Link list: paste a link and it gets a short link. To choose the short name, write it first, e.g. “cv https://…”. Tap the short link to copy it.',
 };
 
 function vCat(c) {
@@ -751,12 +769,12 @@ function vCat(c) {
     + `<div class="menu" id="moreMenu" role="menu" hidden><p class="mlabel">This list is a…</p>`
     + Object.entries(MODES).map(([m, label]) => `<button role="menuitemradio" aria-checked="${modeOf(c) === m}" data-a="mode" data-mode="${m}">${modeOf(c) === m ? I.check : '<span class="ck"></span>'}${label}</button>`).join('')
     + `<div class="msep"></div><button class="danger" role="menuitem" data-a="delCat">Delete category</button></div></div></header>`
-    + (modeOf(c) !== 'main' ? `<p class="modenote">${MODENOTE[modeOf(c)]}${modeOf(c) === 'links' && !syncOn() ? ' <b>Turn on “Sync between devices” (☰) so short links work.</b>' : ''}</p>` : '')
+    + (modeOf(c) !== 'main' ? `<p class="modenote">${MODENOTE[modeOf(c)]}</p>` : '')
     + vRules(c)
-    + `<ul class="list">${modeOf(c) === 'solo' ? soloRows(open) : modeOf(c) === 'links' ? open.map(linkRow).join('') : open.map(t => row(t, { edit: true, flash: modeOf(c) === 'flash' })).join('')}`
+    + `<ul class="list">${modeOf(c) === 'solo' ? soloRows(open) : open.map(t => row(t, { edit: true, flash: modeOf(c) === 'flash' })).join('')}`
     + `<li class="row"><button class="plus" data-a="addFocus" tabindex="-1" aria-hidden="true">${I.plus}</button>`
     + `<textarea class="txt" rows="1" data-a="draft" data-k="add:${c.id}" placeholder="List item" aria-label="New list item" enterkeyhint="enter">${esc(draft[c.id] || '')}</textarea></li></ul>`
-    + (modeOf(c) === 'flash' || modeOf(c) === 'links' ? '' : completed(doneSort(ts), 'cat', {}))
+    + (modeOf(c) === 'flash' ? '' : completed(doneSort(ts), 'cat', {}))
     + `</section>`;
 }
 
@@ -850,7 +868,7 @@ function doImport() {
       newCats.push(c);
     }
     // createdAt goes up by 1 ms per task so they keep the pasted order.
-    for (const text of g.tasks) newTasks.push({ id: crypto.randomUUID(), categoryId: c.id, text, createdAt: t0, updatedAt: t0++, doneAt: null, deleted: false });
+    for (const text of g.tasks) newTasks.push({ id: crypto.randomUUID(), categoryId: c.id, text, createdAt: t0, updatedAt: t0++, doneAt: null, deleted: false, ...splitLink(text) });
   }
   bulkSave(newCats, newTasks);
   importText = '';
@@ -994,7 +1012,7 @@ function voiceStop() {
 // The prompt sent to ChatGPT with your voice note (your wording). The category list is filled in from your
 // current categories (not flashcard or link lists), so it stays right when you add or rename one.
 function voicePrompt(text) {
-  const names = cats().filter(c => modeOf(c) !== 'flash' && modeOf(c) !== 'links').map(c => c.name).join(', ');
+  const names = cats().filter(c => modeOf(c) !== 'flash').map(c => c.name).join(', ');
   return `Below is a voice note I spoke (it may ramble, repeat or have transcription mistakes). Extract every separate task and organise them into categories.
 Categories:
 ${names}.
@@ -1030,7 +1048,7 @@ function voiceSend() {
   toast('Opened ChatGPT (the prompt is also copied). Download its .txt file, then click “Paste answer in Import list” and open the file (or paste the text).', null, 8000);
 }
 function vVoice() {
-  if (!DESKTOP || !SR) return '';
+  if (!SR) return '';
   return `<div class="voice">`
     + (rec ? `<button class="btn rec" data-a="voiceStop"><span class="rdot"></span>Stop recording</button>`
       : `<button class="btn" data-a="voiceStart">${I.mic}${voiceText ? 'Record more' : 'Record tasks by voice'}</button>`)
@@ -1320,7 +1338,8 @@ document.addEventListener('click', e => {
     case 'voiceSend': voiceSend(); break;
     case 'voiceClear': voiceText = voiceFinal = ''; ls.set('voice', ''); render(); break;
     case 'chipNew': chipNew(); break;
-    case 'copyLink': copyLink(id); break;
+    case 'linkEdit': linkEdit(S.tasks.get(id)); break;
+    case 'addUnder': under = { title: id, after: id }; ls.set('tf:' + id, false); focusAfter = 'under'; render(); break;
     case 'copyUrl': { const t = S.tasks.get(id); if (t) copyText(urlsIn(t.text).join('\n') || t.text); break; }
     case 'copyText': copyText(el.dataset.t); break;
     case 'flip': {
@@ -1430,6 +1449,8 @@ document.addEventListener('keydown', e => {
   if (el === inp) return addKeys(e);
   if (a === 'imp' && e.key === 'Enter' && (e.metaKey || e.ctrlKey)) { e.preventDefault(); doImport(); return; }
   if (a === 'draft' && e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); commitDraft(true); return; }
+  if (a === 'under' && e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); commitUnder(el, true); return; }
+  if (a === 'under' && e.key === 'Escape') { under = null; render(); return; }
   if (a === 'edit') {
     if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); $('[data-a=draft]', app)?.focus(); }
     else if (e.key === 'Backspace' && el.value === '') {
@@ -1462,9 +1483,12 @@ document.addEventListener('focusout', e => {
     const t = S.tasks.get(el.closest('[data-id]')?.dataset.id);
     if (!t || t.deleted) return;
     const v = el.value.trim();
+    const L = splitLink(v);
     if (!v) { t.deleted = true; putTask(t, true); renderSoon(); } // empty rows are discarded
+    else if (L) { t.text = L.text; t.url = L.url; putTask(t, true); renderSoon(); } // a link pasted after the text hides behind it
     else if (v !== t.text) { t.text = v; putTask(t, true); }
   } else if (a === 'draft') commitDraft(false);
+  else if (a === 'under' && under) commitUnder(el, false);
   else if (a === 'rename') {
     const c = liveCat(route.id), v = el.value.trim();
     if (!c) return;

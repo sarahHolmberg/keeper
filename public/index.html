@@ -40,6 +40,14 @@
     <div class="dlg-btns"><button value="cancel" class="btn">Cancel</button><button value="ok" class="btn danger">Delete</button></div>
   </form>
 </dialog>
+<dialog id="linkDlg">
+  <form method="dialog">
+    <label for="linkIn" class="dlg-t">Link</label>
+    <input id="linkIn" class="inp" inputmode="url" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="https://…">
+    <!-- Save comes first so Enter saves; CSS shows it on the right. -->
+    <div class="dlg-btns rev"><button value="ok" class="btn primary">Save</button><button value="open" class="btn">Open</button><button value="remove" class="btn">Remove</button></div>
+  </form>
+</dialog>
 <dialog id="renameDlg">
   <form method="dialog">
     <label for="renameIn" class="dlg-t">Rename category</label>

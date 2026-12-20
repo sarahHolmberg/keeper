@@ -111,6 +111,24 @@ function createTask(categoryId, text, quiet) {
   return t;
 }
 
+// ---------- recurring tasks ----------
+// A task ending in * is recurring. It looks like any task (the * is hidden outside its category list).
+// Tick it and it goes to Completed, so the next task takes its place. As soon as you tick another task in
+// that category, it comes back to its old spot. If nothing else is open in that category, it comes back at once.
+const isRecurring = t => /\*\s*$/.test(t.text);
+const shown = s => s.replace(/\s*\*\s*$/, '');
+function recur(x) {
+  const ts = tasksOf(x.categoryId);
+  const back = ts.filter(r => r !== x && r.doneAt != null && isRecurring(r) && r.doneAt <= x.doneAt);
+  if (isRecurring(x) && !ts.some(r => r !== x && r.doneAt == null)) back.push(x);
+  if (!back.length) return;
+  setTimeout(() => {
+    back.forEach(r => { r.doneAt = null; stamp(r); });
+    bulkSave([], back);
+    render();
+  }, back.includes(x) ? 700 : 0);
+}
+
 function removeTask(id) {
   const t = S.tasks.get(id);
   if (!t) return;
@@ -232,7 +250,7 @@ function selectCat(id) { sel = id; ls.set('lastCat', id); renderChips(); }
 
 // "Clear all" in a Completed section: deletes every completed task there (main note = all categories). Undo for 8 s.
 function clearDone(key) {
-  const ts = allTasks().filter(t => !t.deleted && t.doneAt != null && (key === 'main' ? liveCat(t.categoryId) : t.categoryId === route.id));
+  const ts = allTasks().filter(t => !t.deleted && t.doneAt != null && !isRecurring(t) && (key === 'main' ? liveCat(t.categoryId) : t.categoryId === route.id));
   if (!ts.length) return;
   ts.forEach(t => { t.deleted = true; stamp(t); });
   bulkSave([], ts);
@@ -625,7 +643,7 @@ function row(t, { label, edit, flash }) {
   const c = S.cats.get(t.categoryId);
   const text = edit && !t.doneAt
     ? `<textarea class="txt" rows="1" data-a="edit" data-k="txt:${t.id}" aria-label="Task" enterkeyhint="next">${esc(t.text)}</textarea>`
-    : `<p class="txt">${esc(t.text)}</p>`;
+    : `<p class="txt">${esc(shown(t.text))}</p>`;
   return `<li class="row${t.doneAt ? ' done' : ''}" data-id="${t.id}">`
     + (flash ? `<span class="fdot" aria-hidden="true">${I.spark}</span>`
       : `<input type="checkbox" class="cb" data-a="tick" data-k="chk:${t.id}"${t.doneAt ? ' checked' : ''} aria-label="${t.doneAt ? 'Mark not done' : 'Mark done'}: ${esc(t.text)}">`)
@@ -681,7 +699,7 @@ function vMain() {
 
 // The back of the main note: every category's Rules of thumb in one place, in priority order, to read while adding tasks.
 // Each category's Rules of thumb, plus every card of a flashcard list (in list order).
-const flashLines = c => modeOf(c) === 'flash' ? tasksOf(c.id).filter(t => t.doneAt == null).sort(compareTasks).map(t => t.text.trim()).filter(Boolean) : [];
+const flashLines = c => modeOf(c) === 'flash' ? tasksOf(c.id).filter(t => t.doneAt == null).sort(compareTasks).map(t => shown(t.text).trim()).filter(Boolean) : [];
 function rulesBody() {
   const cs = cats().map(c => ({ c, r: (c.rules || '').trim(), f: flashLines(c) })).filter(x => x.r || x.f.length);
   if (!cs.length) return vVoice() + `<p class="empty">No Rules of thumb yet. Open a category and write some under “Rules of thumb”.</p>`;
@@ -1362,7 +1380,7 @@ document.addEventListener('change', e => {
   const el = e.target;
   if (el.dataset.a === 'tick') {
     const t = S.tasks.get(el.closest('[data-id]').dataset.id);
-    if (t) { t.doneAt = el.checked ? now() : null; putTask(t); }
+    if (t) { t.doneAt = el.checked ? now() : null; putTask(t); if (t.doneAt) recur(t); }
   } else if (el.dataset.a === 'import') importJSON(el);
   else if (el.dataset.a === 'lockOn') { ls.set('lock', el.checked); if (el.checked) lockPicture().then(render); else render(); }
   else if (el.dataset.a === 'lockPic') saveLockPic(el);

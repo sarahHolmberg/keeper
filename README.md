@@ -37,6 +37,9 @@ Example: Social (takes 3) is above Cooking (takes 2), so the main note shows
   get back in (switch: ☰ → Lock screen). On the flipped (Rules of thumb) side there's **Record tasks by voice**
   (Chrome/Edge): speak, stop, then **Send to ChatGPT** opens ChatGPT with a prompt that sorts what you said into your
   categories. Copy its answer, click **Paste answer in Import list**, paste, and import.
+- **Recurring tasks:** end a task with `*` (e.g. `Stretch *`); the `*` is hidden on the main note. Tick it and the next
+  task takes its place; as soon as you tick another task in that category, it comes back to its old spot.
+  "Clear all" never removes recurring tasks.
 - **Tap a category label** (e.g. "• Cooking") to open that category note, where you can drag a task by its ⋮⋮ grip
   to change its order (the main note follows it), edit text, add items
   with "+ List item" (Enter adds another), rename the note, or delete it (⋮ menu).

@@ -813,7 +813,8 @@ function vImport() {
   return `<section class="note"><header class="nh has-back"><button class="ib" data-a="back" aria-label="Back">${I.back}</button><h1>Import list</h1></header>`
     + `<div class="imp"><textarea class="impbox" data-a="imp" data-k="imp" placeholder="# Work&#10;Send the invoice&#10;&#10;# Social&#10;Call Mia" aria-label="List to import" autocomplete="off" spellcheck="false">${esc(importText)}</textarea>`
     + `<p class="hint" id="isum">${esc(importSummary(parseList(importText)))}</p>`
-    + `<div class="tools"><button class="btn primary" data-a="doImport">Add tasks</button><button class="btn" data-a="copyPrompt">Copy prompt for AI</button></div></div></section>`;
+    + `<div class="tools"><button class="btn primary" data-a="doImport">Add tasks</button><button class="btn" data-a="copyPrompt">Copy prompt for AI</button>`
+    + `<label class="btn">Open .txt file<input type="file" accept=".txt,text/plain" data-a="impFile" hidden></label></div></div></section>`;
 }
 
 function doImport() {
@@ -972,16 +973,43 @@ function voiceStop() {
   ls.set('voice', voiceText);
   render();
 }
+// The prompt sent to ChatGPT with your voice note (your wording). The category list is filled in from your
+// current categories (not flashcard or link lists), so it stays right when you add or rename one.
 function voicePrompt(text) {
-  return aiPrompt()
-    .replace('Turn the list below into tasks for my notes app.', 'Below is a voice note I spoke (it may ramble, repeat or have transcription mistakes). Pull out every separate task and sort them for my notes app.')
-    .replace('My list:\n', 'My voice note:\n') + text.trim();
+  const names = cats().filter(c => modeOf(c) !== 'flash' && modeOf(c) !== 'links').map(c => c.name).join(', ');
+  return `Below is a voice note I spoke (it may ramble, repeat or have transcription mistakes). Extract every separate task and organise them into categories.
+Categories:
+${names}.
+Rules:
+
+1. Put each task under the most appropriate existing category.
+2. Only create a new short category if a task doesn't fit any existing category.
+3. One task per line.
+4. Keep tasks short, clear and actionable.
+5. Start every task with a verb.
+6. Remove repetitions and combine duplicate tasks where appropriate.
+7. Every category title MUST start with a hashtag followed by a space (e.g. # Home, # Work, # Tobuy).
+8. Leave one blank line between categories.
+9. Do not use bullets, numbering, bold text, asterisks or Markdown heading syntax beyond the single hashtag before each category name.
+
+OUTPUT REQUIREMENTS:
+
+* Generate the final result as a downloadable .txt file.
+* The file must contain only the organised categories and tasks.
+* Use plain UTF-8 text.
+* Preserve normal line breaks and the blank-line separation between categories.
+* Do not wrap the content in code blocks.
+* Do not put an introduction, explanation or conclusion inside the file.
+* Do not just display Markdown in the chat. Always create the actual .txt file.
+
+My voice note:
+${text.trim()}`;
 }
 function voiceSend() {
   const p = voicePrompt(voiceText);
   writeClip(p);
   window.open(p.length < 6000 ? 'https://chatgpt.com/?q=' + encodeURIComponent(p) : 'https://chatgpt.com/', '_blank', 'noopener');
-  toast('Opened ChatGPT (the prompt is also copied). Copy its answer, then click “Paste answer in Import list”.', null, 8000);
+  toast('Opened ChatGPT (the prompt is also copied). Download its .txt file, then click “Paste answer in Import list” and open the file (or paste the text).', null, 8000);
 }
 function vVoice() {
   if (!DESKTOP || !SR) return '';
@@ -1338,6 +1366,11 @@ document.addEventListener('change', e => {
   } else if (el.dataset.a === 'import') importJSON(el);
   else if (el.dataset.a === 'lockOn') { ls.set('lock', el.checked); if (el.checked) lockPicture().then(render); else render(); }
   else if (el.dataset.a === 'lockPic') saveLockPic(el);
+  else if (el.dataset.a === 'impFile') {
+    const f = el.files?.[0];
+    el.value = '';
+    f?.text().then(t => { importText = t.replace(/^\uFEFF/, ''); render(); }).catch(() => toast('That file could not be read'));
+  }
   else if (el.dataset.a === 'idleLock') { ls.set('idleLock', el.checked); activeAt = now(); armIdle(); }
   else if (el.dataset.a === 'playInc') { const c = liveCat(route.id); if (c) { c.play = el.checked; putCat(c, true); } }
 });

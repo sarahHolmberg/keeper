@@ -33,6 +33,10 @@ Example: Social (takes 3) is above Cooking (takes 2), so the main note shows
   Short links need sync turned on, and start working once the link has synced. Anyone can open a short link.
 - **Copy links:** any task with a link gets a blue copy button; links inside Rules of thumb (on the flipped side) copy
   when tapped. In a Link list, the copy button copies the full link and the `/s/…` button copies the short link.
+- **On a computer:** after 5 minutes without using the mouse or keyboard, Keeper goes completely black; click 5 times to
+  get back in (switch: ☰ → Lock screen). On the flipped (Rules of thumb) side there's **Record tasks by voice**
+  (Chrome/Edge): speak, stop, then **Send to ChatGPT** opens ChatGPT with a prompt that sorts what you said into your
+  categories. Copy its answer, click **Paste answer in Import list**, paste, and import.
 - **Tap a category label** (e.g. "• Cooking") to open that category note, where you can drag a task by its ⋮⋮ grip
   to change its order (the main note follows it), edit text, add items
   with "+ List item" (Enter adds another), rename the note, or delete it (⋮ menu).

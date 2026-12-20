@@ -27,6 +27,7 @@ const I = {
   back: sv('<path d="M19 12H5m6-6-6 6 6 6"/>'),
   more: sv('<circle cx="12" cy="5" r="1.2"/><circle cx="12" cy="12" r="1.2"/><circle cx="12" cy="19" r="1.2"/>'),
   plus: sv('<path d="M12 5v14M5 12h14"/>'),
+  mic: sv('<rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5 11a7 7 0 0 0 14 0M12 18v3"/>'),
   play: sv('<path d="M7 4.5v15l12.5-7.5z"/>'),
   stop: sv('<rect x="6" y="6" width="12" height="12" rx="1.5"/>'),
   link: sv('<path d="M10 14a4.5 4.5 0 0 0 6.4 0l3-3a4.5 4.5 0 0 0-6.4-6.4l-1 1M14 10a4.5 4.5 0 0 0-6.4 0l-3 3a4.5 4.5 0 0 0 6.4 6.4l1-1"/>'),
@@ -680,8 +681,8 @@ function vMain() {
 // The back of the main note: every category's Rules of thumb in one place, in priority order, to read while adding tasks.
 function rulesBody() {
   const cs = cats().filter(c => c.rules && c.rules.trim());
-  if (!cs.length) return `<p class="empty">No Rules of thumb yet. Open a category and write some under “Rules of thumb”.</p>`;
-  return cs.map(c => `<h2 class="gh rgh" style="--c:${color(c)}"><button class="lbl" data-a="cat" data-cat="${c.id}"><span class="dot"></span><span>${esc(c.name)}</span></button></h2>`
+  if (!cs.length) return vVoice() + `<p class="empty">No Rules of thumb yet. Open a category and write some under “Rules of thumb”.</p>`;
+  return vVoice() + cs.map(c => `<h2 class="gh rgh" style="--c:${color(c)}"><button class="lbl" data-a="cat" data-cat="${c.id}"><span class="dot"></span><span>${esc(c.name)}</span></button></h2>`
     + `<div class="rtext">${linkify(c.rules.trim())}</div>`).join('');
 }
 
@@ -886,20 +887,107 @@ async function lockPicture() {
   if (b) lockUrl = URL.createObjectURL(b);
   return lockUrl;
 }
-function lock() {
-  if (!lockOn()) return false;
+function showLock(pic) {
   document.activeElement?.blur?.();
   hideFlash();
+  if (rec) voiceStop();
   taps = 0;
   lockEl.hidden = false;
+  lockEl.classList.toggle('black', !pic);
   for (const el of [$('#app'), $('#add')]) el.inert = true;
-  lockPicture().then(u => { if (u) lockImg.src = u; else lockImg.removeAttribute('src'); });
+  if (pic) lockPicture().then(u => { if (u) lockImg.src = u; else lockImg.removeAttribute('src'); });
+}
+function lock() {
+  if (!lockOn()) return false;
+  showLock(true);
   return true;
 }
 function unlock() {
   lockEl.hidden = true;
   for (const el of [$('#app'), $('#add')]) el.inert = false;
+  activeAt = now();
+  armIdle();
   showFlash();
+}
+
+// On a computer: after 5 minutes without using the mouse or keyboard, Keeper goes completely black.
+// Click 5 times to get back in (then the flashcard shows, like on the phone). Switch: ☰ → Lock screen.
+// One timer, no polling: it only re-checks when it runs out.
+const DESKTOP = matchMedia('(hover:hover) and (pointer:fine)').matches;
+const IDLE_MS = 5 * 60000;
+let activeAt = now(), idleT = 0;
+const idleOn = () => DESKTOP && ls.get('idleLock', true);
+function armIdle() {
+  clearTimeout(idleT);
+  if (!idleOn()) return;
+  idleT = setTimeout(() => {
+    if (rec || speaking) activeAt = now(); // recording or reading aloud counts as using it
+    if (now() - activeAt >= IDLE_MS - 500) { if (lockEl.hidden) showLock(false); }
+    else armIdle();
+  }, Math.max(1000, IDLE_MS - (now() - activeAt)));
+}
+for (const ev of ['pointermove', 'pointerdown', 'keydown', 'wheel']) addEventListener(ev, () => { if (lockEl.hidden) activeAt = now(); }, { passive: true, capture: true });
+document.addEventListener('visibilitychange', () => {
+  if (document.visibilityState === 'visible' && idleOn() && lockEl.hidden && now() - activeAt >= IDLE_MS) showLock(false);
+});
+armIdle();
+
+// ---------- voice → tasks (computer only, on the Rules of thumb side) ----------
+// Speak your tasks; Chrome/Edge type them out live. "Send to ChatGPT" opens ChatGPT with a prompt that sorts them
+// into your categories; copy its answer into Import list and everything goes to the right place.
+const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
+let rec = null, voiceText = ls.get('voice', ''), voiceFinal = '';
+function voiceStart() {
+  if (!SR) return toast('Voice typing needs Chrome or Edge');
+  voiceFinal = voiceText ? voiceText.trim() + ' ' : '';
+  rec = new SR();
+  rec.continuous = true;
+  rec.interimResults = true;
+  rec.lang = navigator.language || 'en-US';
+  rec.onresult = e => {
+    let interim = '';
+    for (let i = e.resultIndex; i < e.results.length; i++) {
+      const r = e.results[i];
+      if (r.isFinal) voiceFinal += r[0].transcript.trim() + '. ';
+      else interim += r[0].transcript;
+    }
+    voiceText = voiceFinal + interim;
+    const box = $('.vbox');
+    if (box) { box.value = voiceText; box.scrollTop = box.scrollHeight; }
+  };
+  rec.onerror = e => { if (e.error === 'not-allowed' || e.error === 'service-not-allowed') { toast('Microphone blocked: allow it in the address bar'); voiceStop(); } };
+  rec.onend = () => { if (rec) try { rec.start(); } catch { voiceStop(); } }; // the browser stops after a pause; keep going until you press Stop
+  try { rec.start(); } catch (e) { warn(e); }
+  render();
+}
+function voiceStop() {
+  const r = rec;
+  rec = null;
+  r?.stop();
+  voiceText = voiceFinal.trim() || voiceText.trim();
+  ls.set('voice', voiceText);
+  render();
+}
+function voicePrompt(text) {
+  return aiPrompt()
+    .replace('Turn the list below into tasks for my notes app.', 'Below is a voice note I spoke (it may ramble, repeat or have transcription mistakes). Pull out every separate task and sort them for my notes app.')
+    .replace('My list:\n', 'My voice note:\n') + text.trim();
+}
+function voiceSend() {
+  const p = voicePrompt(voiceText);
+  writeClip(p);
+  window.open(p.length < 6000 ? 'https://chatgpt.com/?q=' + encodeURIComponent(p) : 'https://chatgpt.com/', '_blank', 'noopener');
+  toast('Opened ChatGPT (the prompt is also copied). Copy its answer, then click “Paste answer in Import list”.', null, 8000);
+}
+function vVoice() {
+  if (!DESKTOP || !SR) return '';
+  return `<div class="voice">`
+    + (rec ? `<button class="btn rec" data-a="voiceStop"><span class="rdot"></span>Stop recording</button>`
+      : `<button class="btn" data-a="voiceStart">${I.mic}${voiceText ? 'Record more' : 'Record tasks by voice'}</button>`)
+    + (rec || voiceText ? `<textarea class="impbox vbox" data-a="voice" data-k="voice" placeholder="Start talking…" aria-label="What you said">${esc(voiceText)}</textarea>` : '')
+    + (voiceText && !rec ? `<div class="vbtns"><button class="btn primary" data-a="voiceSend">Send to ChatGPT</button>`
+      + `<button class="btn" data-a="importList">Paste answer in Import list</button><button class="btn" data-a="voiceClear">Clear</button></div>` : '')
+    + `</div>`;
 }
 lockEl.addEventListener('pointerdown', e => {
   e.preventDefault();
@@ -928,7 +1016,8 @@ function vLock() {
     + `<label class="lsw"><span>${on ? 'On' : 'Off'}</span><input type="checkbox" role="switch" data-a="lockOn"${on ? ' checked' : ''} aria-label="Lock screen"></label>`
     + (on ? (lockUrl ? `<img class="lthumb" src="${lockUrl}" alt="Your lock screen picture">` : '')
       + `<div class="tools"><label class="btn">${lockUrl ? 'Change lock screen picture' : 'Upload lock screen picture'}<input type="file" accept="image/*" data-a="lockPic" hidden></label></div>`
-      + `<p class="hint">Shows each time you open Keeper. Tap the screen 5 times to get in.</p>` : '');
+      + `<p class="hint">Shows each time you open Keeper. Tap the screen 5 times to get in.</p>` : '')
+    + (DESKTOP ? `<label class="lsw"><span>On this computer: go black after 5 minutes without use</span><input type="checkbox" role="switch" data-a="idleLock"${idleOn() ? ' checked' : ''} aria-label="Go black when not in use"></label>` : '');
 }
 
 // ---------- flashcard on open ----------
@@ -1176,6 +1265,10 @@ document.addEventListener('click', e => {
     case 'cat': go('#/c/' + el.dataset.cat); break;
     case 'search': searchQ = ''; render(); $('#q')?.focus(); break;
     case 'play': playRules(); break;
+    case 'voiceStart': voiceStart(); break;
+    case 'voiceStop': voiceStop(); break;
+    case 'voiceSend': voiceSend(); break;
+    case 'voiceClear': voiceText = voiceFinal = ''; ls.set('voice', ''); render(); break;
     case 'chipNew': chipNew(); break;
     case 'copyLink': copyLink(id); break;
     case 'copyUrl': { const t = S.tasks.get(id); if (t) copyText(urlsIn(t.text).join('\n') || t.text); break; }
@@ -1241,6 +1334,7 @@ document.addEventListener('change', e => {
   } else if (el.dataset.a === 'import') importJSON(el);
   else if (el.dataset.a === 'lockOn') { ls.set('lock', el.checked); if (el.checked) lockPicture().then(render); else render(); }
   else if (el.dataset.a === 'lockPic') saveLockPic(el);
+  else if (el.dataset.a === 'idleLock') { ls.set('idleLock', el.checked); activeAt = now(); armIdle(); }
   else if (el.dataset.a === 'playInc') { const c = liveCat(route.id); if (c) { c.play = el.checked; putCat(c, true); } }
 });
 
@@ -1258,6 +1352,9 @@ document.addEventListener('input', e => {
   } else if (a === 'rename') {
     const c = liveCat(route.id), v = el.value.trim();
     if (c && v && !findCat(v, c.id)) { c.name = v; putCat(c, true); } // a name that's taken is only joined when you finish
+  } else if (a === 'voice') {
+    voiceText = el.value;
+    if (!rec) ls.set('voice', voiceText);
   } else if (a === 'rules') {
     autosize(el);
     const c = liveCat(route.id);

@@ -112,9 +112,9 @@ textarea.txt::placeholder{color:var(--dim)}
 .now{position:sticky;top:30vh;z-index:2;margin:max(12px,calc(30vh - 96px)) 10px 14px;padding:2px 0 6px;background:#2b2b2b;border:1px solid #3a3a3a;border-radius:14px;box-shadow:0 10px 32px rgba(0,0,0,.65)}
 .nlabel{margin:0;padding:10px 20px 0;font-size:12px;font-weight:600;letter-spacing:.1em;text-transform:uppercase;color:var(--acc)}
 .now .row{align-items:center}
-.now .txt{font-size:21px;line-height:29px;font-weight:500}
+.now .txt{font-size:26px;line-height:34px;font-weight:600}
 .now .x{opacity:.6}
-.rest{opacity:.7}
+.rest{opacity:.38}
 .now~.rest,.now~.sep{position:relative;z-index:1}
 #body:has(.rest){padding-bottom:42vh}
 .empty{margin:0;padding:22px 20px;color:var(--dim)}
@@ -135,7 +135,11 @@ textarea.txt::placeholder{color:var(--dim)}
 .cpl svg{width:18px;height:18px}
 .ulink{display:inline;padding:0;color:var(--acc);text-decoration:underline;text-underline-offset:3px;text-align:left;overflow-wrap:anywhere;font:inherit}
 .psw{min-height:40px;font-size:14px;color:var(--dim)}
-.addchip{padding:0 10px;color:var(--tx)}
+.addchip{position:sticky;left:0;z-index:2;padding:0 10px;color:var(--tx);background:#121212;box-shadow:10px 0 10px -4px #121212}
+.chip .go{display:grid;margin:0 -6px 0 -2px;color:var(--acc)}
+.chip .go svg{width:16px;height:16px}
+.trest{flex:none;display:flex;align-items:center;gap:2px;height:44px;padding:0 6px;color:var(--dim);font-size:13px}
+.trest svg{width:17px;height:17px}
 .addchip svg{width:18px;height:18px}
 .nh h1{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .rflash{list-style:none}

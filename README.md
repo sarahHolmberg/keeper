@@ -37,6 +37,9 @@ Example: Social (takes 3) is above Cooking (takes 2), so the main note shows
   (Chrome/Edge): speak, stop, then **Send to ChatGPT** opens ChatGPT with a prompt that sorts what you said into your
   categories. Copy its answer, click **Paste answer in Import list**, paste, and import.
 - **Add under a title** (standalone lists): tap the + on a title to type tasks straight under it; Enter adds the next.
+  When tasks under a title are completed, the title shows ↶ with a number: tap it to bring them all back (Undo for 8 s).
+- **Category chips** (bottom bar): tap one to add to it; tap the selected one again (it shows ›) to open that list.
+  The + stays put at the left while you scroll the chips.
 - **Recurring tasks:** end a task with `*` (e.g. `Stretch *`); the `*` is hidden on the main note. Tick it and the next
   task takes its place; as soon as you tick another task in that category, it comes back to its old spot.
   "Clear all" never removes recurring tasks.

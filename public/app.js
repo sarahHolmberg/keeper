@@ -27,6 +27,8 @@ const I = {
   back: sv('<path d="M19 12H5m6-6-6 6 6 6"/>'),
   more: sv('<circle cx="12" cy="5" r="1.2"/><circle cx="12" cy="12" r="1.2"/><circle cx="12" cy="19" r="1.2"/>'),
   plus: sv('<path d="M12 5v14M5 12h14"/>'),
+  undo: sv('<path d="M9 14 4 9l5-5"/><path d="M4 9h10.5a5.5 5.5 0 0 1 0 11H11"/>'),
+  open: sv('<path d="m9 6 6 6-6 6"/>'),
   mic: sv('<rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5 11a7 7 0 0 0 14 0M12 18v3"/>'),
   play: sv('<path d="M7 4.5v15l12.5-7.5z"/>'),
   stop: sv('<rect x="6" y="6" width="12" height="12" rx="1.5"/>'),
@@ -284,7 +286,7 @@ function mergeInto(from, to, origName) {
   }, 8000);
 }
 
-// Double-tap a category name (menu list or add-bar chip) to rename it in a small dialog.
+// Double-tap a category name in the ☰ menu to rename it in a small dialog.
 let lastTap = { k: null, t: 0 }, tapT;
 function tapOrDouble(k, single, double, delaySingle) {
   const t = now();
@@ -629,17 +631,35 @@ function row(t, { label, edit, flash }) {
     + `<button class="x" data-a="del" aria-label="Delete task">${I.x}</button></li>`;
 }
 
-function titleRow(t, folded, hidden) {
+function titleRow(t, folded, hidden, doneN) {
   return `<li class="row trow" data-id="${t.id}">`
     + `<button class="tfold" data-a="fold" data-k="fold:${t.id}" aria-expanded="${!folded}" aria-label="${folded ? 'Show' : 'Hide'} the tasks under ${esc(t.text)}">${I.down}</button>`
     + `<textarea class="txt" rows="1" data-a="edit" data-k="txt:${t.id}" aria-label="Title" enterkeyhint="next">${esc(t.text)}</textarea>`
     + (folded && hidden ? `<span class="tcount">${hidden}</span>` : '')
+    + (doneN ? `<button class="trest" data-a="restore" aria-label="Bring back ${plural(doneN, 'completed task')} under ${esc(t.text)}" title="Bring back completed">${I.undo}<span>${doneN}</span></button>` : '')
     + `<button class="tadd" data-a="addUnder" aria-label="Add a task under ${esc(t.text)}">${I.plus}</button>`
     + `<span class="tgrip" aria-hidden="true">${I.grip}</span>`
     + `<button class="x" data-a="del" aria-label="Delete title">${I.x}</button></li>`;
 }
 
 // The open tasks of a standalone list, with titles that fold.
+// Completed tasks that sit under a title (by their place in the list), so its ↶ button can bring them back.
+function doneUnder(title) {
+  const all = tasksOf(title.categoryId).sort(compareTasks);
+  const out = [];
+  for (let i = all.indexOf(title) + 1; i < all.length && !(isTitle(all[i]) && all[i].doneAt == null); i++) if (all[i].doneAt != null) out.push(all[i]);
+  return out;
+}
+function restoreUnder(id) {
+  const t = S.tasks.get(id), ts = t ? doneUnder(t) : [];
+  if (!ts.length) return;
+  const was = ts.map(x => x.doneAt);
+  ts.forEach(x => { x.doneAt = null; stamp(x); });
+  bulkSave([], ts);
+  ls.set('tf:' + id, false);
+  render();
+  toast(`Brought back ${plural(ts.length, 'task')}`, () => { ts.forEach((x, i) => { x.doneAt = was[i]; stamp(x); }); bulkSave([], ts); render(); }, 8000);
+}
 function soloRows(open) {
   let out = '', folded = false;
   for (let i = 0; i < open.length; i++) {
@@ -648,7 +668,7 @@ function soloRows(open) {
       folded = ls.get('tf:' + t.id, false);
       let n = 0;
       while (i + 1 + n < open.length && !isTitle(open[i + 1 + n])) n++;
-      out += titleRow(t, folded, n);
+      out += titleRow(t, folded, n, doneUnder(t).length);
     } else if (!folded) out += row(t, { edit: true });
     if (under && under.after === t.id && !(isTitle(t) && folded)) out += underRow(t);
   }
@@ -1199,10 +1219,11 @@ function renderChips() {
   if (key === chipsKey) return;
   chipsKey = key;
   const x = chipsEl.scrollLeft;
-  chipsEl.innerHTML = `<button type="button" class="chip addchip" data-a="chipNew" aria-label="New category">${I.plus}</button>` + cs.map(c => `<button type="button" class="chip" data-a="chip" data-id="${c.id}" aria-pressed="${c.id === sel}" style="--c:${color(c)}"><span class="dot"></span>${esc(c.name)}</button>`).join('');
+  chipsEl.innerHTML = `<button type="button" class="chip addchip" data-a="chipNew" aria-label="New category">${I.plus}</button>` + cs.map(c => `<button type="button" class="chip" data-a="chip" data-id="${c.id}" aria-pressed="${c.id === sel}"${c.id === sel ? ` aria-label="${esc(c.name)} (selected, tap again to open)"` : ''} style="--c:${color(c)}"><span class="dot"></span>${esc(c.name)}${c.id === sel ? `<span class="go">${I.open}</span>` : ''}</button>`).join('');
   chipsEl.scrollLeft = x;
   const on = $('[aria-pressed=true]', chipsEl);
-  if (on) chipsEl.scrollLeft = Math.max(0, Math.min(chipsEl.scrollLeft, on.offsetLeft - 8), on.offsetLeft + on.offsetWidth - chipsEl.clientWidth + 8);
+  const pad = (chipsEl.firstElementChild?.offsetWidth || 0) + 16; // the + stays on top at the left, so keep the chip clear of it
+  if (on) chipsEl.scrollLeft = Math.max(0, Math.min(chipsEl.scrollLeft, on.offsetLeft - pad), on.offsetLeft + on.offsetWidth - chipsEl.clientWidth + 8);
   const c = liveCat(sel);
   inp.placeholder = c ? `Add to ${c.name}  ·  # to switch` : 'Add a task';
 }
@@ -1339,6 +1360,7 @@ document.addEventListener('click', e => {
     case 'voiceClear': voiceText = voiceFinal = ''; ls.set('voice', ''); render(); break;
     case 'chipNew': chipNew(); break;
     case 'linkEdit': linkEdit(S.tasks.get(id)); break;
+    case 'restore': restoreUnder(id); break;
     case 'addUnder': under = { title: id, after: id }; ls.set('tf:' + id, false); focusAfter = 'under'; render(); break;
     case 'copyUrl': { const t = S.tasks.get(id); if (t) copyText(urlsIn(t.text).join('\n') || t.text); break; }
     case 'copyText': copyText(el.dataset.t); break;
@@ -1381,7 +1403,8 @@ document.addEventListener('click', e => {
     case 'install': install(); break;
     case 'syncNow': if (sync) { sync.stopped = false; sync.run(); } break;
     case 'removeToken': removeToken(); break;
-    case 'chip': selectCat(id); inp.focus(); if (e.detail) tapOrDouble('ch:' + id, null, () => renameBox(liveCat(id))); break;
+    // Tap a chip to add to it; tap the chip that's already selected (it shows ›) to open that list.
+    case 'chip': if (id === sel && liveCat(id)) go('#/c/' + id); else { selectCat(id); inp.focus(); } break;
     case 'pick': pickSuggestion(liveCat(id)); break;
     case 'addFocus': $('[data-a=draft]', app)?.focus(); break;
     case 'hit': {

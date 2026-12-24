@@ -824,7 +824,7 @@ function vMenu() {
       + `<button data-a="inc" data-k="inc:${c.id}" aria-label="Take more from ${esc(c.name)}">+</button></span></div></li>`).join('')
     + `<li><button class="newcat" data-a="newCat"><span class="plus">${I.plus}</span>New category</button></li>`
     + `<li><button class="newcat" data-a="importList"><span class="plus">${I.paste}</span>Import list</button></li></ul>`
-    + `<div class="sep"></div>` + vInstall() + vLock() + vSync()
+    + `<div class="sep"></div>` + vInstall() + vLock() + vSpot() + vSync()
     + `<h2 class="sh">App</h2><div class="tools"><button class="btn" data-a="export">Export JSON</button>`
     + `<label class="btn">Import JSON<input type="file" accept="application/json,.json" data-a="import" hidden></label>`
     + `<button class="btn" data-a="updateApp">Update app</button></div>`
@@ -992,6 +992,69 @@ document.addEventListener('visibilitychange', () => {
   if (document.visibilityState === 'visible' && idleOn() && lockEl.hidden && now() - activeAt >= IDLE_MS) showLock(false);
 });
 armIdle();
+
+// ---------- spotlight (computer only) ----------
+// Everything is blurred except an oval around the mouse. When the mouse stops, the oval waits, then shrinks
+// until everything is blurred; moving the mouse brings it back. Knobs in ☰ → Spotlight (saved on this computer).
+// The blur layer sits in a closed shadow root and puts itself back if it's removed or restyled in the inspector.
+const SPOT = { // key: [label, default, min, max, step, unit]
+  r: ['Size (height)', 90, 30, 400, 5, 'px'],
+  w: ['Width (× height)', 3.5, 1, 8, 0.1, '×'],
+  b: ['Blur', 7, 2, 30, 1, 'px'],
+  d: ['Wait before shrinking', 1.5, 0, 15, 0.5, 's'],
+  c: ['Shrink time', 4, 0.5, 30, 0.5, 's'],
+};
+const spotOn = () => DESKTOP && ls.get('spot', true);
+const spotVal = k => +ls.get('spot:' + k, SPOT[k][1]);
+let spotHost = null, spotLayer = null, spotX = -999, spotY = -999, spotMoved = 0, spotRaf = 0;
+const HOST_CSS = 'position:fixed!important;inset:0!important;z-index:5!important;pointer-events:none!important;display:block!important;visibility:visible!important;opacity:1!important;margin:0!important;transform:none!important;filter:none!important;width:auto!important;height:auto!important;clip-path:none!important';
+function spotBuild() {
+  spotHost = document.createElement('div');
+  spotHost.style.cssText = HOST_CSS;
+  const root = spotHost.attachShadow({ mode: 'closed' });
+  spotLayer = document.createElement('div');
+  root.append(spotLayer);
+  document.body.append(spotHost);
+  spotPaint();
+}
+function spotOk() { // still there, still showing?
+  if (!spotHost?.isConnected || spotHost.parentNode !== document.body) return false;
+  const h = getComputedStyle(spotHost), l = getComputedStyle(spotLayer);
+  return h.position === 'fixed' && h.zIndex === '5' && h.display === 'block' && h.visibility === 'visible' && +h.opacity === 1
+    && h.transform === 'none' && h.filter === 'none' && h.clipPath === 'none' && h.pointerEvents === 'none'
+    && l.display !== 'none' && (l.backdropFilter || l.webkitBackdropFilter || '').includes('blur');
+}
+function spotGuard() {
+  if (!spotOn()) { spotHost?.remove(); spotHost = null; return; }
+  if (!spotOk()) { spotHost?.remove(); spotBuild(); }
+}
+function spotPaint() {
+  if (!spotLayer) return;
+  const idle = (now() - spotMoved) / 1000, d = spotVal('d'), c = spotVal('c');
+  const k = spotMoved ? Math.max(0, 1 - Math.max(0, idle - d) / c) : 0;
+  const ry = spotVal('r') * k, rx = ry * spotVal('w'), b = spotVal('b');
+  const m = ry > 0.5 ? `radial-gradient(${rx}px ${ry}px at ${spotX}px ${spotY}px, transparent 75%, #000 100%)` : 'linear-gradient(#000,#000)';
+  spotLayer.style.cssText = `position:absolute;inset:0;backdrop-filter:blur(${b}px);-webkit-backdrop-filter:blur(${b}px);mask-image:${m};-webkit-mask-image:${m};pointer-events:none`;
+  cancelAnimationFrame(spotRaf);
+  if (k > 0) spotRaf = requestAnimationFrame(spotPaint); // only runs while the oval is still shrinking
+}
+function spotStart() {
+  spotGuard();
+  if (!spotOn()) return;
+  addEventListener('pointermove', e => { if (e.pointerType !== 'mouse' || !spotOn()) return; spotX = e.clientX; spotY = e.clientY; spotMoved = now(); spotGuard(); spotPaint(); }, { passive: true });
+  document.documentElement.addEventListener('mouseleave', () => { spotMoved = 1; spotPaint(); });
+  new MutationObserver(() => { if (spotOn() && !spotOk()) spotGuard(); }).observe(document.documentElement, { childList: true, subtree: true, attributes: true, attributeFilter: ['style', 'class', 'hidden'] });
+}
+if (DESKTOP) spotStart();
+function vSpot() {
+  if (!DESKTOP) return '';
+  const on = spotOn();
+  return `<h2 class="sh">Spotlight (this computer)</h2>`
+    + `<label class="lsw"><span>Blur everything except around the mouse</span><input type="checkbox" role="switch" data-a="spotOn"${on ? ' checked' : ''} aria-label="Spotlight"></label>`
+    + (on ? `<div class="knobs">` + Object.entries(SPOT).map(([k, [label, , min, max, step, unit]]) =>
+      `<label class="knob"><span>${label}</span><input type="range" data-a="spot" data-key="${k}" min="${min}" max="${max}" step="${step}" value="${spotVal(k)}"><output>${spotVal(k)}${unit}</output></label>`).join('')
+      + `<button class="btn" data-a="spotReset">Reset to default</button></div>` : '');
+}
 
 // ---------- voice → tasks (computer only, on the Rules of thumb side) ----------
 // Speak your tasks; Chrome/Edge type them out live. "Send to ChatGPT" opens ChatGPT with a prompt that sorts them
@@ -1361,6 +1424,7 @@ document.addEventListener('click', e => {
     case 'chipNew': chipNew(); break;
     case 'linkEdit': linkEdit(S.tasks.get(id)); break;
     case 'restore': restoreUnder(id); break;
+    case 'spotReset': Object.keys(SPOT).forEach(k => ls.set('spot:' + k, SPOT[k][1])); render(); break;
     case 'addUnder': under = { title: id, after: id }; ls.set('tf:' + id, false); focusAfter = 'under'; render(); break;
     case 'copyUrl': { const t = S.tasks.get(id); if (t) copyText(urlsIn(t.text).join('\n') || t.text); break; }
     case 'copyText': copyText(el.dataset.t); break;
@@ -1431,6 +1495,7 @@ document.addEventListener('change', e => {
     el.value = '';
     f?.text().then(t => { importText = t.replace(/^\uFEFF/, ''); render(); }).catch(() => toast('That file could not be read'));
   }
+  else if (el.dataset.a === 'spotOn') { ls.set('spot', el.checked); if (el.checked && !spotHost) spotStart(); else spotGuard(); render(); }
   else if (el.dataset.a === 'idleLock') { ls.set('idleLock', el.checked); activeAt = now(); armIdle(); }
   else if (el.dataset.a === 'playInc') { const c = liveCat(route.id); if (c) { c.play = el.checked; putCat(c, true); } }
 });
@@ -1449,6 +1514,11 @@ document.addEventListener('input', e => {
   } else if (a === 'rename') {
     const c = liveCat(route.id), v = el.value.trim();
     if (c && v && !findCat(v, c.id)) { c.name = v; putCat(c, true); } // a name that's taken is only joined when you finish
+  } else if (a === 'spot') {
+    const k = el.dataset.key;
+    ls.set('spot:' + k, +el.value);
+    el.nextElementSibling.textContent = el.value + SPOT[k][5];
+    spotMoved = now(); spotPaint();
   } else if (a === 'voice') {
     voiceText = el.value;
     if (!rec) ls.set('voice', voiceText);

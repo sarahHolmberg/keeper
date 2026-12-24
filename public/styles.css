@@ -90,6 +90,11 @@ textarea.txt::placeholder{color:var(--dim)}
 .rec{color:#ff6b5e;border-color:#ff6b5e}
 .rdot{width:10px;height:10px;margin-right:8px;border-radius:50%;background:#ff3b30;animation:blink 1s infinite}
 @keyframes blink{50%{opacity:.3}}
+.knobs{display:grid;gap:4px;padding:4px 20px 8px}
+.knob{display:grid;grid-template-columns:1fr 140px 52px;align-items:center;gap:10px;min-height:36px;font-size:14px;color:var(--dim)}
+.knob input{width:100%;accent-color:var(--acc)}
+.knob output{text-align:right;color:var(--tx);font-variant-numeric:tabular-nums}
+.knobs .btn{justify-self:start;margin-top:4px}
 .lsw{display:flex;align-items:center;justify-content:space-between;gap:12px;min-height:48px;padding:4px 20px;cursor:pointer}
 .lsw input{-webkit-appearance:none;appearance:none;flex:none;position:relative;width:50px;height:30px;margin:0;border-radius:15px;background:#444;transition:background .2s;cursor:pointer}
 .lsw input::after{content:"";position:absolute;top:3px;left:3px;width:24px;height:24px;border-radius:50%;background:#fff;transition:transform .2s}

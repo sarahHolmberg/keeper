@@ -31,8 +31,9 @@ Example: Social (takes 3) is above Cooking (takes 2), so the main note shows
 - **Links behind text:** write some text and paste a link after it (`My CV https://…`). Only "My CV" shows; tap it to
   open the link. Works in every list, the add bar and Import list. In a category list the 🔗 next to it changes, opens
   or removes the link. A task that is only a link keeps a copy button. Links in Rules of thumb copy when tapped.
-- **Spotlight** (computer only): everything is blurred except an oval around the mouse; when the mouse rests, the
-  oval shrinks until all is blurred (while you're typing in a text box it stays on that box instead). Hold the 🔍 button for 3 seconds to turn it off (or back on).
+- **Spotlight** (computer and phone): everything is blurred except an oval around the mouse, or your finger on a phone.
+  When it rests, the oval shrinks until all is blurred (while you're typing it stays on the text box instead). On the
+  opening flashcard only the word to tap next is clear. Hold 🔍 for 3 seconds to turn it off (or back on).
 - **Voice → tasks** now also works on iPhone and iPad (Safari).
 - **On a computer:** after 5 minutes without using the mouse or keyboard, Keeper goes completely black; click 5 times to
   get back in (switch: ☰ → Lock screen). On the flipped (Rules of thumb) side there's **Record tasks by voice**

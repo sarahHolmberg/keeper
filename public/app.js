@@ -993,13 +993,14 @@ document.addEventListener('visibilitychange', () => {
 });
 armIdle();
 
-// ---------- spotlight (computer only) ----------
-// Everything is blurred except an oval around the mouse. When the mouse stops, the oval waits, then shrinks
-// until everything is blurred; moving the mouse brings it back. Hold the 🔍 button for 3 seconds to turn it off or on.
+// ---------- spotlight (computer and phone) ----------
+// Everything is blurred except an oval around the mouse (on a phone: around your finger). When the mouse stops
+// (or you lift your finger), the oval waits, then shrinks until everything is blurred; moving brings it back.
+// On the opening flashcard, only the word to tap next is clear. Hold 🔍 for 3 seconds to turn it off or on.
 // The blur layer sits in a closed shadow root and puts itself back if it's removed or restyled in the inspector.
 // r: oval height (px), w: width as × height, b: blur (px), d: wait before shrinking (s), c: shrink time (s).
 const SPOT = { r: 55, w: 6.3, b: 10, d: 1, c: 2 };
-const spotOn = () => DESKTOP && ls.get('spot', true);
+const spotOn = () => ls.get('spot', true);
 const spotVal = k => SPOT[k];
 let spotHost = null, spotLayer = null, spotX = -999, spotY = -999, spotMoved = 0, spotRaf = 0;
 const HOST_CSS = 'position:fixed!important;inset:0!important;z-index:5!important;pointer-events:none!important;display:block!important;visibility:visible!important;opacity:1!important;margin:0!important;transform:none!important;filter:none!important;width:auto!important;height:auto!important;clip-path:none!important';
@@ -1015,7 +1016,7 @@ function spotBuild() {
 function spotOk() { // still there, still showing?
   if (!spotHost?.isConnected || spotHost.parentNode !== document.body) return false;
   const h = getComputedStyle(spotHost), l = getComputedStyle(spotLayer);
-  return h.position === 'fixed' && h.zIndex === '5' && h.display === 'block' && h.visibility === 'visible' && +h.opacity === 1
+  return h.position === 'fixed' && (h.zIndex === '5' || h.zIndex === '11') && h.display === 'block' && h.visibility === 'visible' && +h.opacity === 1
     && h.transform === 'none' && h.filter === 'none' && h.clipPath === 'none' && h.pointerEvents === 'none'
     && l.display !== 'none' && (l.backdropFilter || l.webkitBackdropFilter || '').includes('blur');
 }
@@ -1028,11 +1029,18 @@ function spotGuard() {
 const FIELD = 'textarea, input:not([type=checkbox]):not([type=range]):not([type=file]):not([type=radio]), [contenteditable=""], [contenteditable="true"]';
 const spotField = () => { const a = document.activeElement; return lockEl.hidden && a?.matches?.(FIELD) && !a.closest('dialog') ? a : null; };
 function spotPaint() {
-  if (!spotLayer) return;
+  if (!spotLayer || !spotHost) return;
   const idle = (now() - spotMoved) / 1000, d = spotVal('d'), c = spotVal('c'), R = spotVal('r'), W = spotVal('w'), b = spotVal('b');
-  const f = spotField();
-  let x = spotX, y = spotY, rx, ry, k;
-  if (f && (!spotMoved || idle >= d)) {
+  const f = spotField(), fl = $('#flash'), word = !fl.hidden && $('.fw.next', fl);
+  let x = spotX, y = spotY, rx, ry, k, feather = 75;
+  // Over the flashcard (z 10) only while it shows, so just the next word is clear.
+  const z = fl.hidden ? '5' : '11';
+  if (spotHost.style.zIndex !== z) spotHost.style.setProperty('z-index', z, 'important');
+  if (!fl.hidden) {
+    const r = word ? word.getBoundingClientRect() : { left: 0, top: 0, width: 0, height: 0 };
+    x = r.left + r.width / 2; y = r.top + r.height / 2;
+    rx = word ? r.width * 0.62 + 8 : 0; ry = word ? r.height * 0.62 + 4 : 0; k = 0; feather = 82;
+  } else if (f && (!spotMoved || idle >= d)) {
     const r = f.getBoundingClientRect();
     x = r.left + r.width / 2; y = r.top + r.height / 2;
     rx = Math.max(R * W, r.width * 0.75); ry = Math.max(R, r.height * 0.8); k = 0; // settled: nothing left to animate
@@ -1040,7 +1048,7 @@ function spotPaint() {
     k = spotMoved ? Math.max(0, 1 - Math.max(0, idle - d) / c) : 0;
     ry = R * k; rx = ry * W;
   }
-  const m = ry > 0.5 ? `radial-gradient(${rx}px ${ry}px at ${x}px ${y}px, transparent 75%, #000 100%)` : 'linear-gradient(#000,#000)';
+  const m = ry > 0.5 ? `radial-gradient(${rx}px ${ry}px at ${x}px ${y}px, transparent ${feather}%, #000 100%)` : 'linear-gradient(#000,#000)';
   spotLayer.style.cssText = `position:absolute;inset:0;backdrop-filter:blur(${b}px);-webkit-backdrop-filter:blur(${b}px);mask-image:${m};-webkit-mask-image:${m};pointer-events:none`;
   cancelAnimationFrame(spotRaf);
   if (k > 0) spotRaf = requestAnimationFrame(spotPaint); // only runs while the oval is still shrinking
@@ -1052,16 +1060,18 @@ function spotStart() {
   spotStarted = true;
   addEventListener('pointermove', e => { if (e.pointerType !== 'mouse' || !spotOn()) return; spotX = e.clientX; spotY = e.clientY; spotMoved = now(); spotGuard(); spotPaint(); }, { passive: true });
   document.documentElement.addEventListener('mouseleave', () => { spotMoved = 1; spotPaint(); });
+  const touch = e => { const t = e.touches[0]; if (t) { spotX = t.clientX; spotY = t.clientY; } spotMoved = now(); spotGuard(); spotPaint(); };
+  for (const ev of ['touchstart', 'touchmove', 'touchend']) addEventListener(ev, touch, { passive: true }); // follows your finger, also while scrolling
   const later = () => requestAnimationFrame(spotPaint); // text box focus, typing (it can grow), scrolling, resizing
   for (const ev of ['focusin', 'focusout', 'input', 'resize']) addEventListener(ev, later, { passive: true });
   addEventListener('scroll', later, { passive: true, capture: true });
   new MutationObserver(() => { if (spotOn() && !spotOk()) spotGuard(); }).observe(document.documentElement, { childList: true, subtree: true, attributes: true, attributeFilter: ['style', 'class', 'hidden'] });
 }
-if (DESKTOP) spotStart();
+spotStart();
 // Hold 🔍 for 3 seconds: spotlight off (or back on). A normal click still opens search.
 let spotHoldT = 0, spotHeld = false;
 document.addEventListener('pointerdown', e => {
-  if (!DESKTOP || !e.target.closest?.('[data-a=search]')) return;
+  if (!e.target.closest?.('[data-a=search]')) return;
   spotHeld = false;
   clearTimeout(spotHoldT);
   spotHoldT = setTimeout(() => {
@@ -1072,6 +1082,7 @@ document.addEventListener('pointerdown', e => {
   }, 3000);
 });
 for (const ev of ['pointerup', 'pointercancel']) document.addEventListener(ev, () => clearTimeout(spotHoldT), true);
+document.addEventListener('contextmenu', e => { if (e.target.closest?.('[data-a=search]')) e.preventDefault(); }); // no phone menu while holding 🔍
 
 // ---------- voice → tasks (computer only, on the Rules of thumb side) ----------
 // Speak your tasks; Chrome/Edge type them out live. "Send to ChatGPT" opens ChatGPT with a prompt that sorts them
@@ -1211,8 +1222,9 @@ function showFlash() {
   fNext = 0;
   fAt = now();
   flashEl.hidden = false;
+  spotPaint();
 }
-function hideFlash() { flashEl.hidden = true; }
+function hideFlash() { flashEl.hidden = true; spotPaint(); }
 flashEl.addEventListener('pointerdown', e => {
   e.preventDefault();
   const w = e.target.closest('.fw');
@@ -1222,6 +1234,7 @@ flashEl.addEventListener('pointerdown', e => {
   const n = $$('.fw', flashEl)[++fNext];
   if (n) n.classList.add('next');
   else setTimeout(hideFlash, 250);
+  spotPaint();
 });
 document.addEventListener('visibilitychange', () => {
   if (document.visibilityState === 'hidden') hiddenAt = now();

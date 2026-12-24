@@ -124,6 +124,7 @@ textarea.txt::placeholder{color:var(--dim)}
 /* Flip the main note over to read all Rules of thumb. */
 .note.flipin{animation:flipin .32s ease-out}
 @keyframes flipin{from{transform:perspective(1200px) rotateY(-90deg)}to{transform:none}}
+[data-a=search]{-webkit-touch-callout:none;-webkit-user-select:none;user-select:none}
 .ib.on{color:var(--acc)}
 .tlink{color:var(--acc);text-decoration:none}
 .tlink:active{text-decoration:underline}

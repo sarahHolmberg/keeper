@@ -995,7 +995,7 @@ armIdle();
 
 // ---------- spotlight (computer only) ----------
 // Everything is blurred except an oval around the mouse. When the mouse stops, the oval waits, then shrinks
-// until everything is blurred; moving the mouse brings it back. Hold the 🔍 button for 6 seconds to turn it off or on.
+// until everything is blurred; moving the mouse brings it back. Hold the 🔍 button for 3 seconds to turn it off or on.
 // The blur layer sits in a closed shadow root and puts itself back if it's removed or restyled in the inspector.
 // r: oval height (px), w: width as × height, b: blur (px), d: wait before shrinking (s), c: shrink time (s).
 const SPOT = { r: 55, w: 6.3, b: 10, d: 1, c: 2 };
@@ -1023,12 +1023,24 @@ function spotGuard() {
   if (!spotOn()) { spotHost?.remove(); spotHost = null; return; }
   if (!spotOk()) { spotHost?.remove(); spotBuild(); }
 }
+// While you're in a text box, the oval never shrinks: once the mouse rests, it settles on the text box you're typing in
+// (and grows with it), so what you type stays readable. Move the mouse and it follows the mouse again.
+const FIELD = 'textarea, input:not([type=checkbox]):not([type=range]):not([type=file]):not([type=radio]), [contenteditable=""], [contenteditable="true"]';
+const spotField = () => { const a = document.activeElement; return lockEl.hidden && a?.matches?.(FIELD) && !a.closest('dialog') ? a : null; };
 function spotPaint() {
   if (!spotLayer) return;
-  const idle = (now() - spotMoved) / 1000, d = spotVal('d'), c = spotVal('c');
-  const k = spotMoved ? Math.max(0, 1 - Math.max(0, idle - d) / c) : 0;
-  const ry = spotVal('r') * k, rx = ry * spotVal('w'), b = spotVal('b');
-  const m = ry > 0.5 ? `radial-gradient(${rx}px ${ry}px at ${spotX}px ${spotY}px, transparent 75%, #000 100%)` : 'linear-gradient(#000,#000)';
+  const idle = (now() - spotMoved) / 1000, d = spotVal('d'), c = spotVal('c'), R = spotVal('r'), W = spotVal('w'), b = spotVal('b');
+  const f = spotField();
+  let x = spotX, y = spotY, rx, ry, k;
+  if (f && (!spotMoved || idle >= d)) {
+    const r = f.getBoundingClientRect();
+    x = r.left + r.width / 2; y = r.top + r.height / 2;
+    rx = Math.max(R * W, r.width * 0.75); ry = Math.max(R, r.height * 0.8); k = 0; // settled: nothing left to animate
+  } else {
+    k = spotMoved ? Math.max(0, 1 - Math.max(0, idle - d) / c) : 0;
+    ry = R * k; rx = ry * W;
+  }
+  const m = ry > 0.5 ? `radial-gradient(${rx}px ${ry}px at ${x}px ${y}px, transparent 75%, #000 100%)` : 'linear-gradient(#000,#000)';
   spotLayer.style.cssText = `position:absolute;inset:0;backdrop-filter:blur(${b}px);-webkit-backdrop-filter:blur(${b}px);mask-image:${m};-webkit-mask-image:${m};pointer-events:none`;
   cancelAnimationFrame(spotRaf);
   if (k > 0) spotRaf = requestAnimationFrame(spotPaint); // only runs while the oval is still shrinking
@@ -1040,10 +1052,13 @@ function spotStart() {
   spotStarted = true;
   addEventListener('pointermove', e => { if (e.pointerType !== 'mouse' || !spotOn()) return; spotX = e.clientX; spotY = e.clientY; spotMoved = now(); spotGuard(); spotPaint(); }, { passive: true });
   document.documentElement.addEventListener('mouseleave', () => { spotMoved = 1; spotPaint(); });
+  const later = () => requestAnimationFrame(spotPaint); // text box focus, typing (it can grow), scrolling, resizing
+  for (const ev of ['focusin', 'focusout', 'input', 'resize']) addEventListener(ev, later, { passive: true });
+  addEventListener('scroll', later, { passive: true, capture: true });
   new MutationObserver(() => { if (spotOn() && !spotOk()) spotGuard(); }).observe(document.documentElement, { childList: true, subtree: true, attributes: true, attributeFilter: ['style', 'class', 'hidden'] });
 }
 if (DESKTOP) spotStart();
-// Hold 🔍 for 6 seconds: spotlight off (or back on). A normal click still opens search.
+// Hold 🔍 for 3 seconds: spotlight off (or back on). A normal click still opens search.
 let spotHoldT = 0, spotHeld = false;
 document.addEventListener('pointerdown', e => {
   if (!DESKTOP || !e.target.closest?.('[data-a=search]')) return;
@@ -1054,7 +1069,7 @@ document.addEventListener('pointerdown', e => {
     ls.set('spot', !spotOn());
     if (spotOn()) { spotStart(); spotMoved = now(); spotPaint(); } else spotGuard();
     toast(spotOn() ? 'Spotlight on' : 'Spotlight off');
-  }, 6000);
+  }, 3000);
 });
 for (const ev of ['pointerup', 'pointercancel']) document.addEventListener(ev, () => clearTimeout(spotHoldT), true);
 
